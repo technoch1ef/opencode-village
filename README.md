@@ -6,6 +6,7 @@ Role-driven "Agentic Village" workflow for [OpenCode](https://opencode.ai) — a
 
 - OpenCode v2 (plugin API `@opencode-ai/plugin` 2.x / current beta). For OpenCode 1.x, use `@technoch1ef/opencode-village@0.7`.
 - [`beads_rust`](https://github.com/Dicklesworthstone/beads_rust) installed (the plugin uses it as its backing store)
+- [`git gtr`](https://github.com/coderabbitai/git-worktree-runner) installed (each bead gets its own worktree)
 - [`@technoch1ef/opencode-beads-rust`](https://www.npmjs.com/package/@technoch1ef/opencode-beads-rust) plugin installed in OpenCode
 - Node >= 20
 
@@ -21,22 +22,39 @@ npx @technoch1ef/opencode-village init --all
 
 | Role | Responsibility |
 |------|---------------|
-| **mayor** | Research, plan, create epics and child beads with `village_scaffold`; runs worker/guard/inspector as subagents via `/village:work` |
+| **mayor** | Research, plan, create epics and child beads with `village_scaffold`; runs workers, guards and inspectors in parallel via `/village:work`, lands approved beads |
 | **worker** | Implement bead tasks, make local commits, hand off to guard |
 | **guard** | Run tests/linters/build, hand off to inspector on green or return to worker |
-| **inspector** | Read-only judgment: AC coverage, scope check, regression sniff; close beads on approval |
+| **inspector** | Read-only judgment: AC coverage, scope check, regression sniff; hand approved beads to mayor for landing |
 | **envoy** | Push, create PRs, handle releases (optional terminal step) |
+| **errand** | One small job, fast: no beads, no worktree, no review. Mayor sends it out directly |
 
-**Handoff chain:** mayor → worker → guard → inspector → envoy (optional)
+**Handoff chain:** mayor → worker → guard → inspector → mayor (lands the bead) → envoy (optional)
 
-You only talk to the **mayor**: plan the epic with it, then run `/village:work` in the same session. Mayor launches worker, guard and inspector as subagents, one bead at a time, until the work is done. It stops to ask you only when a bead is returned to it. Envoy never runs automatically — use `/village:envoy`.
+You only talk to the **mayor**: plan the epic with it, then run `/village:work` in the same session. Mayor works on every bead that is ready at the same time, until the work is done. It stops to ask you only when a bead is returned to it. Envoy never runs automatically — use `/village:envoy`.
+
+## Parallel work
+
+- Each bead gets its own `git gtr` worktree on a `bead/<id>` branch, cut from the epic branch. Your own checkout is not touched.
+- Beads run in parallel unless one is marked as depending on another (`depends_on` in `village_scaffold`). Mayor plans for as few dependencies as possible.
+- `village_land` merges each approved bead into the epic branch. A merge conflict sends the bead back to worker. When beads were merged that had not been tested together, guard checks the epic branch once more at the end.
+- To limit it, say so: `/village:work at most 3 at a time`.
+
+New worktrees start without ignored files such as `.env` and `node_modules`. Configure this once per project, otherwise every agent has to install dependencies itself:
+
+```bash
+git gtr config add gtr.copy.include "**/.env*"
+git gtr config add gtr.hook.postCreate "npm install"
+```
 
 ## Commands
 
 | Command | Description |
 |---------|-------------|
-| `/village:work [epic]` | Mayor runs worker/guard/inspector until all ready work (or the named epic) is done |
-| `/village:board` | Show a read-only at-a-glance view of village state |
+| `/village:work [epic]` | Mayor runs workers/guards/inspectors in parallel until all ready work (or the named epic) is done |
+| `/village:board` | Show a read-only at-a-glance view of village state, with a one-line summary per bead |
+| `/village:skip [bead]` | Move a bead one step forward without doing that step |
+| `/village:close [bead]` | Land a bead now, skipping the remaining checks |
 | `/village:envoy` | Dispatch envoy to push a branch and open a PR for a bead or epic |
 | `/village:orphans` | Report and fix unassigned beads |
 
@@ -46,15 +64,14 @@ The plugin exposes all village operations as `village_*` tools. Agents and skill
 
 | Tool | Description |
 |------|-------------|
-| `village_claim` | Deterministically claim the next ready bead (single in_progress guard) |
+| `village_claim` | Start or resume a given bead in its own worktree |
 | `village_handoff` | Atomically hand off a bead to another role with a standardized comment |
-| `village_scaffold` | Create an epic + child beads with skill validation |
+| `village_land` | Merge an approved bead into the epic branch and close it; close a finished epic |
+| `village_scaffold` | Create an epic + child beads, with dependencies and body validation |
 | `village_lint` | Validate an existing bead body for required sections and content |
-| `village_board` | Read-only ASCII board showing village state (roles × statuses) |
-| `village_ensure_branch` | Create or checkout an `epic/*` branch, fast-forward from base |
+| `village_board` | Read-only ASCII board showing village state (roles × statuses) and a summary line per bead |
 | `village_invoke` | Dispatch a bead to a specialist (e.g. envoy) for processing |
 | `village_orphans` | Report and fix orphan/suspect-assignee beads (always auto-assigns) |
-| `village_worktrees` | List the current worktree-to-bead mapping for all in-progress beads |
 
 ## Skills
 

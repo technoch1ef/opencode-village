@@ -30,13 +30,12 @@ describe("VillagePlugin (v2)", () => {
     expect(added.map((t) => t.name).sort()).toEqual([
       "village_board",
       "village_claim",
-      "village_ensure_branch",
       "village_handoff",
       "village_invoke",
+      "village_land",
       "village_lint",
       "village_orphans",
       "village_scaffold",
-      "village_worktrees",
     ]);
     for (const t of added) {
       expect(t.options.codemode).toBe(false);

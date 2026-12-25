@@ -63,7 +63,7 @@ All village operations go through plugin tools (`village_claim`, `village_handof
 
 ### For a single bead
 
-1. Read the bead (id, title, branch from `## Branch`).
+1. Read the bead (id, title, branch from `## Branch`). If it is not closed, it has not landed on that branch yet: report that and stop.
 2. Push the branch: `git push origin <branch>`.
 3. Open a draft PR using the template below.
 4. Comment on the bead with the PR URL.

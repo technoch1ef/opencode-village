@@ -26,13 +26,23 @@ Every implementation bead must include these sections (validated by `village_lin
 
 ## Roles
 
-- **Mayor** — research, ask clarifying questions, draft an epic + child beads (each with `## Skills`), create them via `village_scaffold`. On `/village:work`, runs worker/guard/inspector as foreground subagents, one bead at a time, until the work is done. No code changes.
-Worker, guard and inspector run as mayor's subagents: each run processes exactly one bead and returns one line (`<bead-id>: <outcome>`).
+- **Mayor** — research, ask clarifying questions, draft an epic + child beads (each with `## Skills`), create them via `village_scaffold`. On `/village:work`, runs workers, guards and inspectors as parallel background subagents and lands approved beads until the work is done. No code changes.
 
 - **Worker** — implement exactly what the bead asks for, make local commits, hand off to guard. No tests, no pushes.
 - **Guard** — run linters/tests/build/coverage. Hand off to inspector on green or back to worker on red. No edits.
-- **Inspector** — read-only judgment: AC coverage, scope, regression sniff. Close the bead on approval or return to worker.
+- **Inspector** — read-only judgment: AC coverage, scope, regression sniff. Hand to mayor for landing on approval, or return to worker.
 - **Envoy** — push branches and open PRs. Optional terminal step, invoked via `village_invoke` or `/village:envoy`.
+- **Errand** — quick jobs mayor sends out directly. Not part of the chain: no beads, no worktree, no review.
+
+Worker, guard and inspector run as mayor's subagents: each run processes exactly one bead and returns one line (`<bead-id>: <outcome>`).
+
+## Branches and worktrees
+
+- The bead's `## Branch` (`epic/<name>`) is where finished work is merged. Nobody works on it directly.
+- Each bead is implemented, checked and reviewed on its own `bead/<id>` branch, in its own `git gtr` worktree. `village_claim` creates both and moves the session there.
+- `village_land` merges an approved bead into the epic branch and removes its worktree. Beads that depend on it become ready then, and start from the updated epic branch.
+- All worktrees share one beads database, so `br` works the same in each.
+- Project setup for new worktrees (copying `.env`, installing dependencies) belongs in gtr config: `gtr.copy.include` and `gtr.hook.postCreate`.
 
 ## Status + assignee flow
 
@@ -45,10 +55,11 @@ All transitions go through plugin tools. Use `blocked` only when genuinely block
 | guard → inspector | `village_handoff { to: "inspector" }` |
 | guard → worker (red) | `village_handoff { to: "worker" }` |
 | inspector → worker (changes requested) | `village_handoff { to: "worker" }` |
-| inspector → mayor (out of scope) | `village_handoff { to: "mayor" }` |
-| inspector → envoy (PR requested) | `village_handoff { to: "envoy" }` |
+| inspector → mayor (approved) | `village_handoff { to: "mayor" }` |
+| inspector → mayor (out of scope) | `village_handoff { to: "mayor", status: "blocked" }` |
 | mayor → worker / guard / inspector (after the human decides) | `village_handoff` |
-| inspector → close (approval) | terminal close on the bead |
+| mayor → close (approved bead) | `village_land` |
+| mayor → worker (merge conflict) | `village_land` does this itself |
 | envoy → close (after merge) | terminal close on the bead |
 
 The mayor never claims; the envoy is dispatched explicitly via `village_invoke` or the `/village:envoy` slash command.
@@ -57,15 +68,14 @@ The mayor never claims; the envoy is dispatched explicitly via `village_invoke` 
 
 | Tool | When to use |
 |------|-------------|
-| `village_claim` | Pick the next ready bead (single in_progress guard per role). |
+| `village_claim` | Start or resume the given bead in its own worktree. |
 | `village_handoff` | Atomically post a handoff comment + reassign + set status. |
-| `village_scaffold` | Create an epic and child beads with linkage and lint validation. |
+| `village_land` | Merge an approved bead into the epic branch and close it; close a finished epic. |
+| `village_scaffold` | Create an epic and child beads with linkage, dependencies (`depends_on`) and lint validation. |
 | `village_lint` | Validate an existing bead body before claiming work. |
-| `village_board` | Read-only ASCII board (roles × statuses). |
-| `village_ensure_branch` | Create or fast-forward an `epic/*` branch from the default base. |
+| `village_board` | Read-only ASCII board (roles × statuses) with a one-line summary per bead. |
 | `village_invoke` | Dispatch a bead to a specialist (envoy). |
 | `village_orphans` | Report and auto-assign orphan/suspect-assignee beads. |
-| `village_worktrees` | Show the current worktree → bead mapping. |
 
 ## Commit hygiene
 
@@ -73,7 +83,7 @@ The `.beads/` directory may be gitignored in a project. Never explicitly stage i
 
 ## Beads CLI essentials
 
-**Note:** `br` is non-invasive and never executes git commands. After `br sync --flush-only`, you must manually run `git add .beads/ && git commit`.
+**Note:** `br` never executes git commands. The beads database lives in the main checkout; never commit `.beads/` from a bead worktree.
 
 - Village roles use Beads for all work tracking (`br create`, `br update`, `br close`) — never markdown files or TodoWrite.
 - If you were dropped into a new/compacted village session, run `br prime` to recover Beads context.
@@ -96,18 +106,6 @@ br close <id> --reason "..."
 
 ```bash
 br create "..." && br update <id> --status in_progress
-```
-
-### Session close protocol
-
-Before ending any village session:
-
-```bash
-git status
-git add <files>
-br sync --flush-only
-git add .beads/
-git commit -m "..."
 ```
 
 ## Cross-repo handoff template

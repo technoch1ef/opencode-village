@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.2.0
+
+### Added
+
+- **Parallel work.** `/village:work` now runs every bead that is ready at the same time. Each bead gets its own `git gtr` worktree on a `bead/<id>` branch cut from the epic branch; your own checkout is not touched.
+- **`village_land`** merges a bead approved by inspector into the epic branch, closes it and removes its worktree. Merge conflicts send the bead back to worker. If beads were merged that had not been tested together, guard checks the epic branch once more before the epic closes.
+- **`depends_on` in `village_scaffold`** records which beads must land first. Mayor now plans for as few dependencies as possible.
+- **Errand agent** for small jobs that need no plan, bead or review. Mayor launches it directly.
+- **`village_board`** lists a one-line summary (the title) of every bead shown, and has a `waiting` row for beads that depend on unfinished ones.
+- `/village:close` and `/village:skip` accept a bead id.
+
+### Breaking
+
+- Requires [`git gtr`](https://github.com/coderabbitai/git-worktree-runner).
+- `village_claim` takes the bead to work on (`{ bead }`) instead of picking the next one, and moves the session into the bead's worktree. The limit of one in_progress bead per role is gone, and so are the `assignee`, `epic` and `directory` arguments.
+- Inspector no longer closes beads: it hands approved ones to mayor (`open`) and out-of-scope ones as `blocked`. It can no longer hand off to envoy.
+- Removed `village_ensure_branch` and `village_worktrees` (use `git gtr list`).
+- `./lib/shared` no longer exports `guardSingleInProgress`, `selectDeterministicReady` and the `*_WORK_LOOP_PROMPT` constants.
+
+### Fixed
+
+- `village_board` showed beads waiting on a dependency as `ready`, never showed `blocked` beads, and missed beads beyond the first 50.
+
+### Upgrade note
+
+Finish or commit in-progress beads first: 1.2 continues them in a new worktree, which does not contain uncommitted changes from your checkout. Then re-run `npx @technoch1ef/opencode-village@latest init --all --force`. For projects with `.env` files or dependencies to install, set `gtr.copy.include` and `gtr.hook.postCreate` (see README).
+
 ## 1.1.1
 
 ### Fixed

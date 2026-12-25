@@ -64,7 +64,8 @@ export function villagePluginSpec(): string {
  * Village role agent names. Used to scope beads context injection: the
  * beads-rust plugin is registered with an `inject` allowlist so that only
  * village roles (plus its own beads-task-agent) receive `br prime` context.
- * Default agents (build/plan/explore/general) stay beads-unaware.
+ * Default agents (build/plan/explore/general) stay beads-unaware, and so does
+ * errand, which works without beads.
  */
 export const VILLAGE_AGENT_NAMES = [
   "mayor",
@@ -503,8 +504,9 @@ async function main(): Promise<void> {
   if (!opts.dryRun && (total > 0 || changed)) {
     log("\nNext steps:");
     log("  1. Install the br CLI: https://github.com/Dicklesworthstone/beads_rust");
-    log("  2. Restart OpenCode");
-    log("  3. Plan an epic with the mayor agent, then run /village:work");
+    log("  2. Install git gtr: https://github.com/coderabbitai/git-worktree-runner");
+    log("  3. Restart OpenCode");
+    log("  4. Plan an epic with the mayor agent, then run /village:work");
   }
 }
 

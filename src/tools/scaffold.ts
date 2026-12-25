@@ -9,6 +9,7 @@ import { execBrJson, firstBrIssue } from "../lib/br";
 import { lintBeadBody } from "../lib/lint";
 import type { SessionHelpers } from "../lib/sessions";
 import type { BrIssue } from "../lib/shared";
+import { parseBranchFromBody } from "../lib/worktree";
 
 /**
  * Ensure `village-workflow` is the first skill and deduplicate the list.
@@ -169,6 +170,12 @@ export function createScaffoldTool(helpers: SessionHelpers) {
             priority: tool.schema.number().int().min(0).max(4),
             assignee: tool.schema.enum(["worker", "inspector", "guard"] as const),
             body: tool.schema.string().optional(),
+            depends_on: tool.schema
+              .array(tool.schema.number().int().min(0))
+              .optional()
+              .describe(
+                "0-based indexes of earlier children that must land first. Children without it run in parallel.",
+              ),
           }),
         )
         .optional(),
@@ -190,7 +197,7 @@ export function createScaffoldTool(helpers: SessionHelpers) {
         ? injectSkillsIntoBody(
             args.epic_body!.trim(),
             ensureVillageWorkflow(parseSkillsFromBody(args.epic_body!)),
-          )
+          ) + (parseBranchFromBody(args.epic_body) ? "" : `\n\n## Branch\n\n\`${branch}\`\n`)
         : renderScaffoldDescription({
             context: args.epic_body,
             branch,
@@ -198,7 +205,10 @@ export function createScaffoldTool(helpers: SessionHelpers) {
           });
 
       const children = args.children ?? [];
-      for (const c of children) {
+      for (const [i, c] of children.entries()) {
+        if (c.depends_on?.some((d) => d >= i)) {
+          throw new Error(`Child "${c.title}" may only depend on earlier children`);
+        }
         if (
           c.assignee !== "worker" &&
           c.assignee !== "inspector" &&
@@ -210,13 +220,16 @@ export function createScaffoldTool(helpers: SessionHelpers) {
         }
       }
 
+      const dependsOn = (deps: number[] | undefined) =>
+        deps?.length ? ` | after: ${deps.map((d) => children[d].title).join(", ")}` : "";
+
       const planLines: string[] = [];
       planLines.push(
         `Epic: ${args.epic_title} (priority ${args.epic_priority ?? 2})`,
       );
       for (const c of children) {
         planLines.push(
-          `Child: ${c.title} | type=${c.type} | priority=${c.priority} | assignee=${c.assignee}`,
+          `Child: ${c.title} | type=${c.type} | priority=${c.priority} | assignee=${c.assignee}${dependsOn(c.depends_on)}`,
         );
       }
 
@@ -300,6 +313,10 @@ export function createScaffoldTool(helpers: SessionHelpers) {
               childDescription,
               "--parent",
               epicID,
+              // createdIDs[0] is the epic.
+              ...(c.depends_on?.length
+                ? ["--deps", c.depends_on.map((d) => `blocks:${createdIDs[d + 1]}`).join(",")]
+                : []),
               "--json",
             ],
             { cwd: directory, actor },
@@ -309,7 +326,7 @@ export function createScaffoldTool(helpers: SessionHelpers) {
             throw new Error(`br create child returned no id for: ${c.title}`);
           createdIDs.push(child.id);
           childRows.push(
-            `${child.id} | ${c.title.replace(/\s+/g, " ").trim()} | ${c.assignee} | ${c.type} | ${c.priority}`,
+            `${child.id} | ${c.title.replace(/\s+/g, " ").trim()} | ${c.assignee} | ${c.type} | ${c.priority}${dependsOn(c.depends_on)}`,
           );
         }
 

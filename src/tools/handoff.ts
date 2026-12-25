@@ -5,21 +5,19 @@
  *   `br comments add <id> "..." && br update <id> --assignee X --status open`
  * with a single atomic tool call.
  *
- * **Handoff chain:** mayor -> worker -> guard -> inspector -> envoy (optional).
+ * **Handoff chain:** mayor -> worker -> guard -> inspector -> mayor (lands the bead).
  *
  * **Allowed handoff matrix:**
  * - worker -> guard (default after implementation) | mayor (return when blocked:
  *   out-of-scope or needs rescope; always forced to status=blocked)
  * - guard -> inspector (checks passed) | worker (checks failed)
  *   - guard does NOT close beads; it always hands off to inspector on green
- * - inspector -> worker (changes requested) | mayor (out of scope) | envoy (only if bead body explicitly requests release/PR)
- *   - inspector closes the bead itself on approval (no handoff needed)
+ * - inspector -> worker (changes requested) | mayor (status=open: approved, ready
+ *   to land; status=blocked: out of scope)
  * - mayor -> worker (rescope)
  * - envoy -> (none; envoy closes or returns to inspector with comment)
  *
- * **Closing happens at the end of the chain:**
- * - inspector closes on approval (default terminal)
- * - envoy closes after merge (if invoked)
+ * Mayor closes approved beads with `village_land`, which merges them first.
  *
  * @module
  */
@@ -76,7 +74,7 @@ export function inferRoleFromTitle(
  * |------------|-----------------------------|
  * | worker     | guard, mayor                |
  * | guard      | inspector, worker           |
- * | inspector  | worker, mayor, envoy        |
+ * | inspector  | worker, mayor               |
  * | mayor      | worker, guard, inspector    |
  * | envoy      | (none)                      |
  *
@@ -88,7 +86,7 @@ export const HANDOFF_MATRIX: Readonly<
 > = {
   worker: new Set(["guard", "mayor"]),
   guard: new Set(["inspector", "worker"]),
-  inspector: new Set(["worker", "mayor", "envoy"]),
+  inspector: new Set(["worker", "mayor"]),
   mayor: new Set(["worker", "guard", "inspector"]),
   envoy: new Set(),
 };

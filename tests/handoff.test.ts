@@ -40,11 +40,10 @@ describe("HANDOFF_MATRIX", () => {
     expect(HANDOFF_MATRIX.guard.has("worker")).toBe(true);
   });
 
-  test("inspector can hand off to worker, mayor, envoy", () => {
-    expect(HANDOFF_MATRIX.inspector.size).toBe(3);
+  test("inspector can hand off to worker and mayor", () => {
+    expect(HANDOFF_MATRIX.inspector.size).toBe(2);
     expect(HANDOFF_MATRIX.inspector.has("worker")).toBe(true);
     expect(HANDOFF_MATRIX.inspector.has("mayor")).toBe(true);
-    expect(HANDOFF_MATRIX.inspector.has("envoy")).toBe(true);
   });
 
   test("mayor can hand off to worker, guard, inspector (not envoy)", () => {
@@ -78,12 +77,12 @@ describe("isHandoffAllowed", () => {
     expect(isHandoffAllowed("inspector", "worker")).toBe(true);
   });
 
-  test("inspector -> mayor is allowed (out of scope)", () => {
+  test("inspector -> mayor is allowed (approved or out of scope)", () => {
     expect(isHandoffAllowed("inspector", "mayor")).toBe(true);
   });
 
-  test("inspector -> envoy is allowed (release/PR)", () => {
-    expect(isHandoffAllowed("inspector", "envoy")).toBe(true);
+  test("inspector -> envoy is not allowed (mayor lands first)", () => {
+    expect(isHandoffAllowed("inspector", "envoy")).toBe(false);
   });
 
   test("mayor -> worker is allowed (rescope)", () => {

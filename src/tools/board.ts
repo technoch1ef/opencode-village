@@ -2,7 +2,8 @@
  * `village_board` tool — read-only at-a-glance view of village state.
  *
  * Renders a fixed-width ASCII table with roles as columns and
- * statuses (ready / in_progress / blocked / recently closed) as rows.
+ * statuses (ready / waiting / in_progress / blocked / recently closed) as rows,
+ * followed by a one-line summary (the title) of every bead shown.
  *
  * @module
  */
@@ -16,7 +17,7 @@ import type { BrIssue } from "../lib/shared";
 const BOARD_ROLES = ["mayor", "worker", "inspector", "guard", "envoy"] as const;
 
 /** Row categories for the board. */
-const BOARD_ROWS = ["ready", "in_progress", "blocked", "recently closed"] as const;
+const BOARD_ROWS = ["ready", "waiting", "in_progress", "blocked", "recently closed"] as const;
 
 /**
  * Compute a human-readable age string from an ISO timestamp.
@@ -88,15 +89,19 @@ export async function buildBoardData(options: {
   cwd?: string;
   actor?: string;
   epic?: string;
-}): Promise<{ data: BoardData; epicTitle?: string }> {
+}): Promise<{ data: BoardData; epicTitle?: string; summaries: string[] }> {
   const { cwd, actor, epic } = options;
   const brOpts = { cwd, actor };
 
   // Fetch beads in all relevant statuses.
-  const [openBeads, inProgressBeads, closedBeads] = await Promise.all([
-    fetchBeads(["list", "--status", "open", "--json"], brOpts),
-    fetchBeads(["list", "--status", "in_progress", "--json"], brOpts),
-    fetchBeads(["list", "--status", "closed", "--json"], brOpts),
+  const list = (status: string) =>
+    fetchBeads(["list", "--status", status, "--limit", "0", "--json"], brOpts);
+  const [openBeads, inProgressBeads, blockedList, closedBeads, unblocked] = await Promise.all([
+    list("open"),
+    list("in_progress"),
+    list("blocked"),
+    list("closed"),
+    fetchBeads(["ready", "--limit", "0", "--json"], brOpts),
   ]);
 
   let epicTitle: string | undefined;
@@ -122,27 +127,12 @@ export async function buildBoardData(options: {
     return beads.filter((b) => childIds!.has(b.id));
   };
 
-  // Separate "ready" beads: open beads that could be claimed (assignee set, not blocked).
-  // For simplicity, treat all open beads as "ready" since `br ready` already filters.
-  // We'll try `br ready` per role if no epic filter; otherwise fall back to open list.
-  let readyBeads: BrIssue[];
-  if (epic) {
-    readyBeads = filterByEpic(openBeads);
-  } else {
-    // Use open beads (which includes ready beads).
-    readyBeads = openBeads;
-  }
-
-  // Filter blocked beads (status=blocked or status=open with "blocked" somewhere).
-  const blockedBeads = filterByEpic(
-    [...openBeads, ...inProgressBeads].filter(
-      (b) => (b.status ?? "").toLowerCase() === "blocked",
-    ),
-  );
-
-  // Filter out blocked from ready.
-  const blockedIds = new Set(blockedBeads.map((b) => b.id));
-  readyBeads = readyBeads.filter((b) => !blockedIds.has(b.id));
+  // Open beads split into claimable now and waiting on another bead.
+  const unblockedIds = new Set(unblocked.map((b) => b.id));
+  const open = filterByEpic(openBeads);
+  const readyBeads = open.filter((b) => unblockedIds.has(b.id));
+  const waitingBeads = open.filter((b) => !unblockedIds.has(b.id));
+  const blockedBeads = filterByEpic(blockedList);
 
   const activeInProgress = filterByEpic(inProgressBeads);
 
@@ -172,6 +162,14 @@ export async function buildBoardData(options: {
     );
   }
 
+  // Populate waiting row.
+  const waitingByRole = groupByRole(waitingBeads);
+  for (const role of BOARD_ROLES) {
+    data["waiting"][role] = (waitingByRole.get(role) ?? []).map((b) =>
+      formatBoardEntry(b, false),
+    );
+  }
+
   // Populate in_progress row.
   const ipByRole = groupByRole(activeInProgress);
   for (const role of BOARD_ROLES) {
@@ -193,7 +191,15 @@ export async function buildBoardData(options: {
   // Put all recently closed in the first column as a merged row.
   data["recently closed"]["_merged"] = closedIds;
 
-  return { data, epicTitle };
+  const roles: ReadonlySet<string> = new Set(BOARD_ROLES);
+  const summaries = [
+    ...[...readyBeads, ...waitingBeads, ...activeInProgress, ...blockedBeads].filter((b) =>
+      roles.has((b.assignee ?? "").trim().toLowerCase()),
+    ),
+    ...recentlyClosed,
+  ].map((b) => `${b.id}  ${(b.title ?? "").replace(/\s+/g, " ").trim()}`);
+
+  return { data, epicTitle, summaries };
 }
 
 /**
@@ -216,7 +222,7 @@ async function fetchBeads(
  */
 export function renderBoard(
   data: BoardData,
-  options?: { epicTitle?: string; epic?: string },
+  options?: { epicTitle?: string; epic?: string; summaries?: string[] },
 ): string {
   const roles = [...BOARD_ROLES];
 
@@ -279,6 +285,8 @@ export function renderBoard(
   const closedText = closedIds.length > 0 ? closedIds.join(", ") : "—";
   lines.push(padRight("recently closed", labelWidth) + closedText);
 
+  if (options?.summaries?.length) lines.push("", ...options.summaries);
+
   return lines.join("\n");
 }
 
@@ -297,7 +305,7 @@ export function createBoardTool(helpers: SessionHelpers) {
   return tool({
     description:
       "Read-only at-a-glance view of village state. " +
-      "Renders an ASCII table with roles as columns and statuses (ready/in_progress/blocked/recently closed) as rows.",
+      "Renders an ASCII table with roles as columns and statuses (ready/waiting/in_progress/blocked/recently closed) as rows, then one summary line per bead.",
     args: {
       epic: tool.schema.string().optional(),
       directory: tool.schema.string().optional(),
@@ -306,13 +314,13 @@ export function createBoardTool(helpers: SessionHelpers) {
       const directory = args.directory ?? context.directory;
       const actor = await helpers.resolveActor(context.sessionID);
 
-      const { data, epicTitle } = await buildBoardData({
+      const { data, epicTitle, summaries } = await buildBoardData({
         cwd: directory,
         actor,
         epic: args.epic,
       });
 
-      return renderBoard(data, { epicTitle, epic: args.epic });
+      return renderBoard(data, { epicTitle, epic: args.epic, summaries });
     },
   });
 }

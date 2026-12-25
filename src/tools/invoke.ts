@@ -42,39 +42,6 @@ export function formatSpecialistComment(
 }
 
 /**
- * Check whether a bead's comments contain a specialist dispatch marker.
- *
- * When `specialist` is provided, checks for that specific specialist.
- * When `specialist` is omitted, checks for any specialist marker.
- */
-export function hasSpecialistMarker(
-  comments: Array<{ text?: string }>,
-  specialist?: string,
-): boolean {
-  const prefix = specialist
-    ? `${SPECIALIST_MARKER_PREFIX}${specialist}`
-    : SPECIALIST_MARKER_PREFIX;
-  return comments.some(
-    (c) => typeof c.text === "string" && c.text.startsWith(prefix),
-  );
-}
-
-/**
- * Extract the specialist name from a dispatch marker comment.
- *
- * Returns `undefined` if the comment does not contain a marker.
- */
-export function parseSpecialistFromComment(
-  text: string,
-): string | undefined {
-  if (!text.startsWith(SPECIALIST_MARKER_PREFIX)) return undefined;
-  const rest = text.slice(SPECIALIST_MARKER_PREFIX.length);
-  // specialist name is everything up to `:` or end of string
-  const colonIdx = rest.indexOf(":");
-  return (colonIdx >= 0 ? rest.slice(0, colonIdx) : rest).trim() || undefined;
-}
-
-/**
  * Create the `village_invoke` tool definition, bound to session helpers.
  */
 export function createInvokeTool(helpers: SessionHelpers) {

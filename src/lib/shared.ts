@@ -11,6 +11,7 @@ export type BrIssue = {
   issue_type?: string;
   description?: string;
   notes?: string;
+  parent?: string;
   dependents?: Array<{ id: string; dependency_type?: string }>;
 };
 
@@ -28,22 +29,6 @@ export function compareBrIssuesDeterministic(a: BrIssue, b: BrIssue): number {
   const aid = typeof a.id === "string" ? a.id : "";
   const bid = typeof b.id === "string" ? b.id : "";
   return aid.localeCompare(bid);
-}
-
-export type SingleInProgressGuardResult =
-  | { kind: "none" }
-  | { kind: "existing"; issue: BrIssue }
-  | { kind: "multiple"; issues: BrIssue[] };
-
-export function guardSingleInProgress(inProgress: BrIssue[]): SingleInProgressGuardResult {
-  if (inProgress.length === 0) return { kind: "none" };
-  if (inProgress.length === 1) return { kind: "existing", issue: inProgress[0] };
-  return { kind: "multiple", issues: inProgress.slice().sort(compareBrIssuesDeterministic) };
-}
-
-export function selectDeterministicReady(ready: BrIssue[]): BrIssue | null {
-  if (!ready.length) return null;
-  return ready.slice().sort(compareBrIssuesDeterministic)[0] ?? null;
 }
 
 /** Valid non-epic assignee roles in the village. */
@@ -111,58 +96,3 @@ export function fixShellSnippetNewlines(text: unknown): unknown {
     return `${opening}${bodyWithTrailingNewline}` + "```";
   });
 }
-
-export const WORKER_WORK_LOOP_PROMPT = `Claim the next bead assigned to worker and start working on it.
-
-Use this workflow:
-1. Claim deterministically by calling \`village_claim\` (single in_progress guard):
-   - \`existing in_progress: <id> | ...\` => continue that bead
-   - \`claimed: <id> | ...\` => start that bead
-   - \`no ready beads for worker\` => report that and wait
-2. Read the bead details and handoff packet: \`br show <id> --json\`
-3. Load skills listed under \`## Skills\`
-4. \`village_claim\` has placed you on the bead's branch and refreshed it from the default base; verify with \`git status\`.
-   - If \`village_ensure_branch\` returned \`skipped\` due to dirty tree, commit/stash first then re-run \`village_ensure_branch\`.
-   - If the branch does not exist and is not an \`epic/*\` branch, mark blocked and report.
-5. Implement only what the bead asks for (keep changes minimal)
-6. Commit locally (no push): \`git add -A && git commit -m "bead(<id>): <short description>"\`
-7. Hand off to guard:
-   - Call \`village_handoff\` with \`{ bead: "<id>", to: "guard", note: "Implementation complete. Ready for CI checks." }\`
-8. Repeat from step 1.`;
-
-export const INSPECTOR_WORK_LOOP_PROMPT = `Claim the next bead assigned to inspector and start reviewing it.
-
-Use this workflow:
-1. Claim deterministically by calling \`village_claim\` (single in_progress guard):
-   - \`existing in_progress: <id> | ...\` => continue that bead
-   - \`claimed: <id> | ...\` => start that bead
-   - \`no ready beads for inspector\` => report that and wait
-2. Read the bead details: \`br show <id> --json\`
-3. Load skills listed under \`## Skills\`
-4. Gather the diff: \`git diff $(git merge-base HEAD main)..HEAD\`
-5. Run the judgment checklist:
-   - AC coverage: parse \`- [ ]\` items, verify each is addressed by the diff
-   - Diff scope: flag files changed outside expected scope
-   - Regression sniff: deleted tests, \`TODO\`/\`console.log\`, \`any\` casts, hardcoded secrets
-   - Skill review: apply each loaded skill's \`## Review Checklist\` (if it has one)
-6. If judgment passes:
-   - \`br close <id> --reason "Inspector approved: <structured summary>"\`
-   - Cascade epic close if all children are closed.
-7. If changes needed:
-   - Call \`village_handoff\` with \`{ bead: "<id>", to: "worker", note: "<itemized findings>" }\`
-8. Repeat from step 1.`;
-
-export const GUARD_WORK_LOOP_PROMPT = `Claim the next bead assigned to guard and start running checks.
-
-Use this workflow:
-1. Claim deterministically by calling \`village_claim\` (single in_progress guard):
-   - \`existing in_progress: <id> | ...\` => continue that bead
-   - \`claimed: <id> | ...\` => start that bead
-   - \`no ready beads for guard\` => report that and wait
-2. Read the bead details: \`br show <id> --json\`
-3. Load skills listed under \`## Skills\` and run the appropriate checks (tests/linters/build)
-4. If all checks pass:
-   - Call \`village_handoff\` with \`{ bead: "<id>", to: "inspector", note: "All checks passed: <summary>. Ready for final review." }\`
-5. If checks fail:
-   - Call \`village_handoff\` with \`{ bead: "<id>", to: "worker", note: "Checks failed: <actionable bullets>" }\`
-6. Repeat from step 1.`;

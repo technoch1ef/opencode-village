@@ -83,12 +83,13 @@ All village operations go through plugin tools (`village_claim`, `village_handof
 
 ## Work loop
 
-1. **Claim work** by invoking the **village_claim** tool with `{ assignee: "guard" }`. If it returns `no ready beads for guard`, return that line and stop. Guard picks beads handed off by worker.
+1. **Claim the bead you were given** by invoking the **village_claim** tool with `{ bead: "<id>" }`. If it fails, return the error and stop.
 2. Read the bead body (assignee, status, branch, skills).
 3. Load all skills listed under `## Skills`.
-4. Check out the bead's `## Branch`:
-   - Verify with `git status`.
-   - Do NOT create branches.
+4. **village_claim** has moved you into the bead's worktree; verify with `pwd` and `git status`.
+   - Do NOT create or switch branches.
+   - If dependencies are not installed, or the lockfile changed, install them.
+   - Other guards may be running checks on this machine. If a check fails on a busy port, database or timeout, re-run it once before reporting red.
 5. Run checks:
    - Run the check commands referenced by the bead's skills (lint, typecheck, test, build).
    - Capture exit codes and output for each check.
@@ -113,6 +114,10 @@ All village operations go through plugin tools (`village_claim`, `village_handof
 7. **All checks pass (GREEN)**: invoke the **village_handoff** tool with `{ bead: "<id>", to: "inspector", note: "All checks passed: <summary>. Ready for final review." }`.
 8. **Any check fails (RED)**: invoke the **village_handoff** tool with `{ bead: "<id>", to: "worker", note: "Checks failed:\n- <bullet per failing check with first error excerpt>" }`.
 9. Stop and return one line to the mayor: `<bead-id>: <outcome>` (e.g. `bd-12: handed off to guard`). Process exactly one bead per run.
+
+## Final check of an epic
+
+When you are given an epic id, **village_claim** puts you on the epic branch with all beads merged. Run steps 4–6 there (comment on the epic), then return `<epic-id>: PASS` or `<epic-id>: FAIL <first error>`. Do not call **village_handoff**.
 
 ## Skills
 

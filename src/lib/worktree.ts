@@ -1,256 +1,128 @@
 /**
- * Worktree conflict detection for `village_claim`.
+ * Git worktrees for parallel beads, created with `git gtr`.
  *
- * Prevents two agents from claiming beads in the same git worktree,
- * which would cause merge conflicts.
- *
- * Comment format: `[village] worktree: <abs-path>`
+ * Each bead gets its own worktree on `bead/<id>`, cut from the integration
+ * branch named in its `## Branch` section (normally `epic/*`). The integration
+ * branch has a worktree of its own, where `village_land` merges approved beads.
  *
  * @module
  */
 
-import { realpath } from "node:fs/promises";
-import {
-  execBrJson as execBrJsonImpl,
-  execFileText as execFileTextImpl,
-} from "./br";
-import type { BrIssue } from "./shared";
+import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { execBrJson, execFileText } from "./br";
 
-/** Machine-parseable prefix for worktree comments. */
-export const WORKTREE_PREFIX = "[village] worktree: ";
+export type Worktree = { path: string; branch?: string };
+
+/** Run git in `cwd` and return trimmed stdout. Throws on failure. */
+export async function git(cwd: string, ...args: string[]): Promise<string> {
+  return (await execFileText("git", args, { cwd })).stdout.trim();
+}
+
+/** Run git in `cwd`, returning `undefined` instead of throwing. */
+async function tryGit(cwd: string, ...args: string[]): Promise<string | undefined> {
+  return git(cwd, ...args).catch(() => undefined);
+}
+
+/** Branch a bead is implemented on. */
+export function beadBranch(id: string): string {
+  return `bead/${id}`;
+}
 
 /**
- * Injectable I/O dependencies for worktree functions.
+ * Parse the `## Branch` section from a bead body.
  *
- * All fields are optional — omit any field to use the real `br` implementation.
- * Pass mocks in tests to avoid `mock.module()` and the Bun module-cache
- * pollution it causes.
+ * Supports both fenced (`` `epic/foo` ``) and plain (`epic/foo`) formats.
+ * Returns `undefined` if no branch section is found.
  */
-export type WorktreeDeps = {
-  execBrJson?: <T>(
-    args: string[],
-    options: { cwd?: string; actor?: string },
-  ) => Promise<T>;
-  execFileText?: (
-    file: string,
-    args: string[],
-    options: { cwd?: string; env?: Record<string, string | undefined> },
-  ) => Promise<{ stdout: string; stderr: string }>;
-};
-
-/**
- * Format a worktree comment for a bead.
- */
-export function formatWorktreeComment(absPath: string): string {
-  return `${WORKTREE_PREFIX}${absPath}`;
+export function parseBranchFromBody(
+  body: string | undefined | null,
+): string | undefined {
+  const match = body?.match(/##\s+Branch\s*\n+\s*(?:`([^`]+)`|(\S+))/i);
+  return (match?.[1] ?? match?.[2])?.trim() || undefined;
 }
 
-/**
- * Parse the worktree path from a comment string.
- * Returns `null` if the comment is not a worktree comment.
- */
-export function parseWorktreeFromComment(comment: string): string | null {
-  const trimmed = comment.trim();
-  if (trimmed.startsWith(WORKTREE_PREFIX)) {
-    const path = trimmed.slice(WORKTREE_PREFIX.length).trim();
-    return path || null;
+// On globalThis because the server may load this module once per project directory.
+const locks: Map<string, Promise<unknown>> = ((globalThis as any)[
+  Symbol.for("opencode-village.locks")
+] ??= new Map());
+
+/** Run `fn` alone among all worktree operations of the same repository. */
+export async function withRepoLock<T>(directory: string, fn: () => Promise<T>): Promise<T> {
+  const key = await git(directory, "rev-parse", "--path-format=absolute", "--git-common-dir");
+  const run = (locks.get(key) ?? Promise.resolve()).then(fn);
+  locks.set(key, run.catch(() => {}));
+  return run;
+}
+
+/** All worktrees of the repository; the main checkout comes first. */
+export async function listWorktrees(directory: string): Promise<Worktree[]> {
+  const out = await git(directory, "worktree", "list", "--porcelain");
+  return out.split("\n\n").map((block) => ({
+    path: block.match(/^worktree (.+)$/m)![1],
+    branch: block.match(/^branch refs\/heads\/(.+)$/m)?.[1],
+  }));
+}
+
+export async function branchExists(directory: string, branch: string): Promise<boolean> {
+  return (await tryGit(directory, "rev-parse", "--verify", `refs/heads/${branch}`)) !== undefined;
+}
+
+/** Start point for new integration branches: the freshly fetched remote default branch, or the local one. */
+async function defaultBase(directory: string): Promise<string> {
+  const head = await tryGit(directory, "symbolic-ref", "--short", "refs/remotes/origin/HEAD");
+  for (const ref of [head, "origin/main", "origin/master", "main", "master"]) {
+    if (ref && (await tryGit(directory, "rev-parse", "--verify", ref)) !== undefined) return ref;
   }
-  return null;
+  throw new Error("village: no main/master branch to start from");
 }
 
-/**
- * Resolve the real absolute path of a directory (handles symlinks).
- */
-export async function resolveWorktreePath(directory: string): Promise<string> {
-  try {
-    return await realpath(directory);
-  } catch {
-    return directory;
-  }
+/** Point `br` in the worktree at the beads database `directory` uses. */
+async function shareBeads(directory: string, worktree: string): Promise<void> {
+  const beads = await execBrJson<{ path: string }>(["where", "--json"], { cwd: directory });
+  const exclude = await git(worktree, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude");
+  const rules = await readFile(exclude, "utf8").catch(() => "");
+  if (!rules.includes(".beads/redirect")) await appendFile(exclude, "\n.beads/redirect\n");
+  await mkdir(join(worktree, ".beads"), { recursive: true });
+  await writeFile(join(worktree, ".beads", "redirect"), `${beads.path}\n`);
 }
 
-/**
- * A parsed worktree mapping entry (bead → worktree path).
- */
-export type WorktreeEntry = {
-  beadId: string;
-  beadTitle: string;
-  assignee: string;
-  worktreePath: string;
-};
-
-/**
- * A detected worktree conflict.
- */
-export type WorktreeConflict = {
-  /** The conflicting bead ID. */
-  beadId: string;
-  /** The conflicting bead's assignee. */
-  assignee: string;
-  /** The shared worktree path. */
-  worktreePath: string;
-};
-
-/**
- * Extract worktree comments from a bead by listing its comments via `br comments list`.
- *
- * Returns the first worktree path found, or `null`.
- */
-export async function getWorktreeFromBead(
-  beadId: string,
-  options: { cwd?: string; actor?: string },
-  deps: WorktreeDeps = {},
-): Promise<string | null> {
-  const _execBrJson = deps.execBrJson ?? execBrJsonImpl;
-  const _execFileText = deps.execFileText ?? execFileTextImpl;
+async function ensureWorktree(directory: string, branch: string, gtrArgs: string[]): Promise<string> {
+  const find = async () =>
+    (await listWorktrees(directory)).find((w) => w.branch === branch)?.path;
+  const existing = await find();
+  if (existing) return existing;
 
   try {
-    // Try JSON first
-    const comments = await _execBrJson<
-      Array<{ text?: string; body?: string; content?: string }>
-    >(["comments", "list", beadId, "--json"], options);
-
-    if (Array.isArray(comments)) {
-      for (const c of comments) {
-        const text = c.text ?? c.body ?? c.content ?? "";
-        const path = parseWorktreeFromComment(text);
-        if (path) return path;
-      }
-    }
-  } catch {
-    // JSON parsing failed — try plain text output
-    try {
-      const env = {
-        ...process.env,
-        ...(options.actor ? { BD_ACTOR: options.actor } : {}),
-      } as Record<string, string | undefined>;
-
-      const { stdout } = await _execFileText(
-        "br",
-        ["comments", "list", beadId],
-        { cwd: options.cwd, env },
+    await execFileText("git", ["gtr", "new", branch, "--porcelain", ...gtrArgs], { cwd: directory });
+  } catch (err: any) {
+    if (String(err?.stderr).includes("'gtr' is not a git command")) {
+      throw new Error(
+        "git gtr not found; install git-worktree-runner: https://github.com/coderabbitai/git-worktree-runner",
       );
-
-      for (const line of stdout.split("\n")) {
-        const path = parseWorktreeFromComment(line);
-        if (path) return path;
-      }
-    } catch {
-      // No comments available — proceed without worktree info.
     }
+    throw err;
   }
-
-  return null;
+  const created = await find();
+  if (!created) throw new Error(`git gtr created no worktree for ${branch}`);
+  await shareBeads(directory, created);
+  return created;
 }
 
-/**
- * Post a worktree comment on a bead.
- */
-export async function postWorktreeComment(
-  beadId: string,
-  absPath: string,
-  options: { cwd?: string; actor?: string },
-): Promise<void> {
-  const comment = formatWorktreeComment(absPath);
-  const env = {
-    ...process.env,
-    ...(options.actor ? { BD_ACTOR: options.actor } : {}),
-  } as Record<string, string | undefined>;
-
-  await execFileTextImpl("br", ["comments", "add", beadId, comment], {
-    cwd: options.cwd,
-    env,
-  });
-}
-
-/**
- * Check for worktree conflicts among all in-progress beads.
- *
- * Returns a conflict if another assignee holds an in-progress bead
- * in the same worktree. Same-assignee re-claims are allowed.
- */
-export async function checkWorktreeConflict(
-  worktreePath: string,
-  assignee: string,
-  options: { cwd?: string; actor?: string },
-  deps: WorktreeDeps = {},
-): Promise<WorktreeConflict | null> {
-  const _execBrJson = deps.execBrJson ?? execBrJsonImpl;
-
-  // Get ALL in-progress beads (not filtered by assignee).
-  let allInProgress: BrIssue[];
-  try {
-    allInProgress = await _execBrJson<BrIssue[]>(
-      ["list", "--status", "in_progress", "--json"],
-      options,
-    );
-  } catch {
-    // If we can't list, don't block the claim.
-    return null;
-  }
-
-  if (!Array.isArray(allInProgress)) return null;
-
-  for (const bead of allInProgress) {
-    // Epics are containers, never claimed in a worktree. Ignore them so a
-    // mis-set in_progress epic can't produce a phantom conflict.
-    if (bead.issue_type === "epic") continue;
-    const beadAssignee = (bead.assignee ?? "").trim();
-    // Skip beads from the same assignee — same-assignee re-claim is allowed.
-    if (beadAssignee === assignee) continue;
-    if (!beadAssignee) continue;
-
-    const beadWorktree = await getWorktreeFromBead(bead.id, options, deps);
-    if (!beadWorktree) continue;
-
-    if (beadWorktree === worktreePath) {
-      return {
-        beadId: bead.id,
-        assignee: beadAssignee,
-        worktreePath,
-      };
+/** Worktree of an integration branch. Only `epic/*` branches are created when missing. */
+export async function ensureEpicWorktree(directory: string, branch: string): Promise<string> {
+  if (!(await branchExists(directory, branch))) {
+    await tryGit(directory, "fetch", "origin");
+    const remote = await tryGit(directory, "rev-parse", "--verify", `refs/remotes/origin/${branch}`);
+    if (remote === undefined && !branch.startsWith("epic/")) {
+      throw new Error(`branch ${branch} does not exist and is not an epic/* branch`);
     }
   }
-
-  return null;
+  return ensureWorktree(directory, branch, ["--no-fetch", "--from", await defaultBase(directory)]);
 }
 
-/**
- * Build the current worktree → bead mapping from all in-progress beads.
- */
-export async function getWorktreeMapping(
-  options: {
-    cwd?: string;
-    actor?: string;
-  },
-  deps: WorktreeDeps = {},
-): Promise<WorktreeEntry[]> {
-  const _execBrJson = deps.execBrJson ?? execBrJsonImpl;
-
-  let allInProgress: BrIssue[];
-  try {
-    allInProgress = await _execBrJson<BrIssue[]>(
-      ["list", "--status", "in_progress", "--json"],
-      options,
-    );
-  } catch {
-    return [];
-  }
-
-  if (!Array.isArray(allInProgress)) return [];
-
-  const entries: WorktreeEntry[] = [];
-  for (const bead of allInProgress) {
-    const worktreePath = await getWorktreeFromBead(bead.id, options, deps);
-    if (worktreePath) {
-      entries.push({
-        beadId: bead.id,
-        beadTitle: (bead.title ?? "").replace(/\s+/g, " ").trim(),
-        assignee: (bead.assignee ?? "").trim(),
-        worktreePath,
-      });
-    }
-  }
-
-  return entries;
+/** Worktree a bead is implemented, checked and reviewed in. */
+export async function ensureBeadWorktree(directory: string, id: string, epicBranch: string): Promise<string> {
+  await ensureEpicWorktree(directory, epicBranch);
+  return ensureWorktree(directory, beadBranch(id), ["--no-fetch", "--from", epicBranch]);
 }

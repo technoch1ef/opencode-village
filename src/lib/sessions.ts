@@ -12,6 +12,7 @@ import { AGENT_TO_ACTOR } from "./br";
 export interface SessionHelpers {
   getSession(id: string): Promise<any>;
   resolveActor(sessionID: string): Promise<string | undefined>;
+  moveSession(id: string, directory: string): Promise<void>;
 }
 
 /**
@@ -34,5 +35,10 @@ export function createSessionHelpers(
       : undefined;
   }
 
-  return { getSession, resolveActor };
+  /** Takes effect before the session's next step. */
+  async function moveSession(id: string, directory: string): Promise<void> {
+    await session.move({ sessionID: id, directory, delivery: "steer" });
+  }
+
+  return { getSession, resolveActor, moveSession };
 }
