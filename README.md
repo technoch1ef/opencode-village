@@ -22,7 +22,7 @@ npx @technoch1ef/opencode-village init --all
 
 | Role | Responsibility |
 |------|---------------|
-| **mayor** | Research, plan, create epics and child beads with `village_scaffold`; runs workers, guards and inspectors in parallel via `/village:work`, lands approved beads |
+| **mayor** | Research, plan, create epics and child beads with `village_scaffold`; runs workers, guards and inspectors in parallel via `/village:work`, lands approved beads and merges branches when you ask |
 | **worker** | Implement bead tasks, run the checks that cover the change, make local commits, hand off to guard |
 | **guard** | Run tests/linters/build, hand off to inspector on green or return to worker |
 | **inspector** | Read-only judgment: AC coverage, scope check, regression sniff; hand approved beads to mayor for landing |

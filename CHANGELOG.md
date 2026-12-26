@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.1
+
+### Added
+
+- Mayor merges branches when you ask, such as `main` into an epic or a finished epic into `main`. It merges only into a clean checkout, never switches branches, and sends an errand to resolve conflicts and run the checks.
+
+### Upgrade note
+
+Re-run `npx @technoch1ef/opencode-village@latest init --all --force`.
+
 ## 1.2.0
 
 ### Added

@@ -26,7 +26,7 @@ Every implementation bead must include these sections (validated by `village_lin
 
 ## Roles
 
-- **Mayor** — research, ask clarifying questions, draft an epic + child beads (each with `## Skills`), create them via `village_scaffold`. On `/village:work`, runs workers, guards and inspectors as parallel background subagents and lands approved beads until the work is done. No code changes.
+- **Mayor** — research, ask clarifying questions, draft an epic + child beads (each with `## Skills`), create them via `village_scaffold`. On `/village:work`, runs workers, guards and inspectors as parallel background subagents and lands approved beads until the work is done. Merges other branches (e.g. a finished epic into `main`) when the human asks. No code changes.
 
 - **Worker** — implement exactly what the bead asks for, run the checks that cover the change, make local commits, hand off to guard. No pushes.
 - **Guard** — run linters/tests/build/coverage. Hand off to inspector on green or back to worker on red. No edits.
