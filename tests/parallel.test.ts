@@ -8,10 +8,11 @@ import { createBoardTool } from "../src/tools/board";
 import { createClaimTool } from "../src/tools/claim";
 import { createHandoffTool } from "../src/tools/handoff";
 import { createLandTool } from "../src/tools/land";
+import { createOrphansTool } from "../src/tools/orphans";
 import { createScaffoldTool } from "../src/tools/scaffold";
 
-// Runs the real git, git gtr and br binaries; CI does not have gtr and br.
-const installed = ["br", "git-gtr"].every((bin) => Bun.which(bin));
+// Runs the real git, git gtr and br binaries; skipped locally without them, never in CI.
+const installed = Boolean(process.env.CI) || ["br", "git-gtr"].every((bin) => Bun.which(bin));
 setDefaultTimeout(60_000);
 
 let root: string;
@@ -31,8 +32,9 @@ const helpers: any = {
 const tools = {
   board: createBoardTool(helpers),
   claim: createClaimTool(helpers),
-  handoff: createHandoffTool(helpers),
+  handoff: createHandoffTool(),
   land: createLandTool(),
+  orphans: createOrphansTool(helpers),
   scaffold: createScaffoldTool(helpers),
 };
 const call = (name: keyof typeof tools, sessionID: string, args: any) =>
@@ -139,9 +141,13 @@ test.if(installed)("a merge conflict returns the bead to worker", async () => {
   await call("claim", "worker:2", { bead: ids[1] });
   expect(() => sh(moves["worker:2"], "git", "merge", "epic/x")).toThrow();
   writeFileSync(join(moves["worker:2"], "shared.txt"), "both\n");
-  await approve("worker:2", ids[1]);
-  await expect(call("land", "mayor", { bead: ids[1] })).rejects.toThrow("uncommitted changes");
+  await expect(approve("worker:2", ids[1])).rejects.toThrow("uncommitted changes");
   sh(moves["worker:2"], "git", "commit", "-qam", "merge");
+  await approve("worker:2", ids[1]);
+  const stray = join(moves["worker:2"], "stray.txt");
+  writeFileSync(stray, "x");
+  await expect(call("land", "mayor", { bead: ids[1] })).rejects.toThrow("uncommitted changes");
+  rmSync(stray);
   expect(await call("land", "mayor", { bead: ids[1] })).toContain("already checked");
   expect(sh(repo, "git", "show", "epic/x:shared.txt")).toBe("both");
 });
@@ -154,4 +160,27 @@ test.if(installed)("diverged beads ask for a final guard check of the epic branc
   expect(await call("land", "mayor", { bead: ids[1] })).toContain(`final check on ${epic}`);
   expect(await call("claim", "guard:final", { bead: epic })).toContain("branch: epic/x");
   expect(existsSync(join(moves["guard:final"], "1.txt"))).toBe(true);
+});
+
+test.if(installed)("worker cannot hand off to guard without committed work", async () => {
+  const { ids } = await scaffold(child("One"));
+  const handoff = () => call("handoff", "worker:1", { bead: ids[0], to: "guard", note: "done" });
+  await expect(handoff()).rejects.toThrow("no worktree");
+  await call("claim", "worker:1", { bead: ids[0] });
+  await expect(handoff()).rejects.toThrow("no commits");
+  writeFileSync(join(moves["worker:1"], "new.txt"), "x");
+  await expect(handoff()).rejects.toThrow("uncommitted changes");
+  sh(moves["worker:1"], "git", "add", "-A");
+  sh(moves["worker:1"], "git", "commit", "-qm", "work");
+  expect(await handoff()).toContain("worker→guard");
+});
+
+test.if(installed)("orphans go to worker; approved beads are not suspect", async () => {
+  const { ids } = await scaffold(child("One"));
+  await implement("worker:1", ids[0], "a.txt", "a");
+  await approve("worker:1", ids[0]);
+  sh(repo, "br", "create", "Build login page", "--type", "task");
+  const out = await call("orphans", "mayor", {});
+  expect(out).toContain("Orphans: 1 | Suspect: 0");
+  expect(out).toMatch(/^- \S+ -> worker$/m);
 });

@@ -75,14 +75,11 @@ All village operations go through plugin tools (`village_claim`, `village_handof
 
 1. **Claim the bead you were given** by invoking the **village_claim** tool with `{ bead: "<id>" }`. If it fails, return the error and stop.
 2. Read the bead and load all skills listed under `## Skills`.
-3. **Verify guard pass**: check the bead's comment history for a guard-pass handoff (`[handoff guard→inspector]`).
-   - If no guard-pass comment is found, return to guard via the **village_handoff** tool with `{ bead: "<id>", to: "worker", note: "Defensive return: no guard-pass found in comment history. Bead needs CI checks before inspector review." }`.
-   - Otherwise proceed.
-4. **village_claim** has moved you into the bead's worktree on its `bead/<id>` branch; verify with `pwd` and `git status`. Do not create or switch branches.
-5. Gather the diff:
+3. **village_claim** has moved you into the bead's worktree on its `bead/<id>` branch; verify with `pwd` and `git status`. Do not create or switch branches.
+4. Gather the diff:
    - `git diff <epic-branch>...HEAD` (three dots; the epic branch is the bead's `## Branch`). This shows only this bead's changes.
    - If the diff is large, focus on the files most relevant to the bead's AC.
-6. Run the **judgment checklist** below and post a structured comment on the bead.
+5. Run the **judgment checklist** below and post a structured comment on the bead.
 
 ### Judgment checklist
 
@@ -119,7 +116,7 @@ All village operations go through plugin tools (`village_claim`, `village_handof
 - Documentation completeness for public APIs
 - Comment clarity and necessity
 
-7. **Decide:**
+6. **Decide:**
 
 **Approve** (all AC covered, no scope/regression flags):
 - Invoke the **village_handoff** tool with `{ bead: "<id>", to: "mayor", note: "Approved: <summary of what was checked>" }`. Never close the bead: mayor lands it, which merges and closes it.
@@ -130,7 +127,7 @@ All village operations go through plugin tools (`village_claim`, `village_handof
 **Out of scope** (bead is fundamentally mis-scoped or needs mayor re-planning):
 - Invoke the **village_handoff** tool with `{ bead: "<id>", to: "mayor", status: "blocked", note: "<explanation>" }`. `blocked` is what tells mayor it is not approved.
 
-8. Stop and return one line to the mayor: `<bead-id>: <outcome>` (e.g. `bd-12: approved`). Process exactly one bead per run.
+7. Stop and return one line to the mayor: `<bead-id>: <outcome>` (e.g. `bd-12: approved`). Process exactly one bead per run.
 
 ## Comment format
 

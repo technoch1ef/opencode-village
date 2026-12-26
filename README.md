@@ -23,7 +23,7 @@ npx @technoch1ef/opencode-village init --all
 | Role | Responsibility |
 |------|---------------|
 | **mayor** | Research, plan, create epics and child beads with `village_scaffold`; runs workers, guards and inspectors in parallel via `/village:work`, lands approved beads |
-| **worker** | Implement bead tasks, make local commits, hand off to guard |
+| **worker** | Implement bead tasks, run the checks that cover the change, make local commits, hand off to guard |
 | **guard** | Run tests/linters/build, hand off to inspector on green or return to worker |
 | **inspector** | Read-only judgment: AC coverage, scope check, regression sniff; hand approved beads to mayor for landing |
 | **envoy** | Push, create PRs, handle releases (optional terminal step) |
@@ -31,14 +31,14 @@ npx @technoch1ef/opencode-village init --all
 
 **Handoff chain:** mayor → worker → guard → inspector → mayor (lands the bead) → envoy (optional)
 
-You only talk to the **mayor**: plan the epic with it, then run `/village:work` in the same session. Mayor works on every bead that is ready at the same time, until the work is done. It stops to ask you only when a bead is returned to it. Envoy never runs automatically — use `/village:envoy`.
+You only talk to the **mayor**: plan the epic with it, then run `/village:work` in the same session. Mayor runs up to 3 ready beads at the same time, until the work is done. It stops to ask you only when a bead is returned to it. Envoy never runs automatically — use `/village:envoy`.
 
 ## Parallel work
 
 - Each bead gets its own `git gtr` worktree on a `bead/<id>` branch, cut from the epic branch. Your own checkout is not touched.
 - Beads run in parallel unless one is marked as depending on another (`depends_on` in `village_scaffold`). Mayor plans for as few dependencies as possible.
 - `village_land` merges each approved bead into the epic branch. A merge conflict sends the bead back to worker. When beads were merged that had not been tested together, guard checks the epic branch once more at the end.
-- To limit it, say so: `/village:work at most 3 at a time`.
+- At most 3 agents run at a time. To change that, say so: `/village:work at most 5 at a time`.
 
 New worktrees start without ignored files such as `.env` and `node_modules`. Configure this once per project, otherwise every agent has to install dependencies itself:
 
@@ -51,11 +51,11 @@ git gtr config add gtr.hook.postCreate "npm install"
 
 | Command | Description |
 |---------|-------------|
-| `/village:work [epic]` | Mayor runs workers/guards/inspectors in parallel until all ready work (or the named epic) is done |
+| `/village:work [epic]` | Mayor runs workers/guards/inspectors in parallel (3 at a time) until all ready work (or the named epic) is done |
 | `/village:board` | Show a read-only at-a-glance view of village state, with a one-line summary per bead |
 | `/village:skip [bead]` | Move a bead one step forward without doing that step |
 | `/village:close [bead]` | Land a bead now, skipping the remaining checks |
-| `/village:envoy` | Dispatch envoy to push a branch and open a PR for a bead or epic |
+| `/village:envoy <epic>` | Dispatch envoy to push an epic's branch and open a PR |
 | `/village:orphans` | Report and fix unassigned beads |
 
 ## Tools
@@ -70,8 +70,7 @@ The plugin exposes all village operations as `village_*` tools. Agents and skill
 | `village_scaffold` | Create an epic + child beads, with dependencies and body validation |
 | `village_lint` | Validate an existing bead body for required sections and content |
 | `village_board` | Read-only ASCII board showing village state (roles × statuses) and a summary line per bead |
-| `village_invoke` | Dispatch a bead to a specialist (e.g. envoy) for processing |
-| `village_orphans` | Report and fix orphan/suspect-assignee beads (always auto-assigns) |
+| `village_orphans` | Report orphan/suspect-assignee beads and assign orphans to worker |
 
 ## Skills
 
@@ -88,6 +87,8 @@ Store per-project skills in `~/.config/opencode/skills-private/<name>/SKILL.md`.
 ### Agent overrides
 
 Agents are installed to `~/.config/opencode/agents/`. Edit any agent's markdown file to customize tools, permissions, or workflow instructions. Re-running `init` will prompt before overwriting.
+
+Guard runs on `anthropic/claude-sonnet-5-6`; the other roles inherit mayor's model. If you use another provider, change or remove the `model` line in `agents/guard.md`.
 
 ## Upgrade
 

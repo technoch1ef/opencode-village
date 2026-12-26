@@ -4,7 +4,7 @@
  * Enables a lightweight "Agentic Village" workflow.
  *
  * Features:
- * - Provides tools: village_board, village_claim, village_handoff, village_invoke, village_land, village_lint, village_scaffold, village_orphans
+ * - Provides tools: village_board, village_claim, village_handoff, village_land, village_lint, village_scaffold, village_orphans
  */
 
 import type { Plugin } from "@opencode-ai/plugin";
@@ -15,7 +15,6 @@ import type { ToolDefinition } from "./lib/tool";
 import { createBoardTool } from "./tools/board";
 import { createClaimTool } from "./tools/claim";
 import { createHandoffTool } from "./tools/handoff";
-import { createInvokeTool } from "./tools/invoke";
 import { createLandTool } from "./tools/land";
 import { createLintTool } from "./tools/lint";
 import { createOrphansTool } from "./tools/orphans";
@@ -34,8 +33,7 @@ const VillagePlugin: Plugin.Plugin = {
     const tools: Record<string, ToolDefinition<any>> = {
       village_board: createBoardTool(helpers),
       village_claim: createClaimTool(helpers),
-      village_handoff: createHandoffTool(helpers),
-      village_invoke: createInvokeTool(helpers),
+      village_handoff: createHandoffTool(),
       village_land: createLandTool(),
       village_lint: createLintTool(helpers),
       village_scaffold: createScaffoldTool(helpers),

@@ -25,5 +25,8 @@ jobs:
       - name: Build
         run: bun run build
 
+      - name: Install br and git gtr
+        run: bash scripts/ci-tools.sh
+
       - name: Test
         run: bun test

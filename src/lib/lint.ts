@@ -61,7 +61,7 @@ function extractSection(body: string, sectionName: string): string | null {
  * - `## Context` — non-empty, not `(fill in)`
  * - `## Skills` — ≥1 skill
  * - `## Branch` — matches `^[a-z0-9/_-]+$`
- * - `## Acceptance Criteria` — ≥1 `- [ ]` checkbox
+ * - `## Acceptance Criteria` — ≥1 `- [ ]` checkbox that is not a placeholder
  *
  * Epic beads are exempt from acceptance-criteria and branch checks.
  */
@@ -118,10 +118,12 @@ export function lintBeadBody(body: string, opts?: LintOptions): LintResult {
     if (acContent === null) {
       errors.push("missing required section: ## Acceptance Criteria");
     } else {
-      const checkboxes = acContent.match(/^-\s+\[ \]/gm);
+      const checkboxes = acContent.match(
+        /^-[ \t]+\[ \][ \t]+(?!\(fill in\)|\.\.\.[ \t]*$)\S/gm,
+      );
       if (!checkboxes || checkboxes.length === 0) {
         errors.push(
-          "## Acceptance Criteria must contain at least one checkbox (- [ ] ...)",
+          "## Acceptance Criteria must contain at least one checkbox with a real criterion (- [ ] <criterion>)",
         );
       }
     }

@@ -8,7 +8,7 @@
  * **Handoff chain:** mayor -> worker -> guard -> inspector -> mayor (lands the bead).
  *
  * **Allowed handoff matrix:**
- * - worker -> guard (default after implementation) | mayor (return when blocked:
+ * - worker -> guard (default after implementation; all work must be committed) | mayor (return when blocked:
  *   out-of-scope or needs rescope; always forced to status=blocked)
  * - guard -> inspector (checks passed) | worker (checks failed)
  *   - guard does NOT close beads; it always hands off to inspector on green
@@ -24,8 +24,8 @@
 
 import { tool } from "../lib/tool";
 import { execBrJson, execFileText, formatIssueLine } from "../lib/br";
-import type { SessionHelpers } from "../lib/sessions";
 import type { BrIssue } from "../lib/shared";
+import { beadBranch, git, listWorktrees, parseBranchFromBody } from "../lib/worktree";
 
 /** Village roles that participate in the handoff chain. */
 export type VillageRole = "mayor" | "worker" | "inspector" | "guard" | "envoy";
@@ -38,32 +38,6 @@ export const VILLAGE_ROLES: ReadonlySet<string> = new Set<VillageRole>([
   "guard",
   "envoy",
 ]);
-
-/**
- * Infer a village role from a session title.
- *
- * Session titles follow patterns like `village-worker-bd-2kk9.11`,
- * `village-inspector`, `village-guard-check`, etc.
- *
- * Iterates over {@link VILLAGE_ROLES} and returns the first match
- * where the title starts with `village-<role>-` or equals `village-<role>`.
- *
- * @returns The matched role string, or `undefined` if no match.
- */
-export function inferRoleFromTitle(
-  title: string | undefined | null,
-): string | undefined {
-  if (typeof title !== "string") return undefined;
-  for (const role of VILLAGE_ROLES) {
-    if (
-      title === `village-${role}` ||
-      title.startsWith(`village-${role}-`)
-    ) {
-      return role;
-    }
-  }
-  return undefined;
-}
 
 /**
  * Allowed handoff matrix.
@@ -114,12 +88,34 @@ export function formatHandoffComment(
 }
 
 /**
- * Create the `village_handoff` tool definition, bound to session helpers.
+ * Reject a bead whose work is not committed: guard would check the files on
+ * disk, but inspector and `village_land` only see commits.
  */
-export function createHandoffTool(helpers: SessionHelpers) {
+async function assertCommitted(directory: string, id: string): Promise<void> {
+  const [bead] = await execBrJson<BrIssue[]>(["show", id, "--json"], { cwd: directory });
+  const branch = beadBranch(bead.id);
+  const path = (await listWorktrees(directory)).find((w) => w.branch === branch)?.path;
+  if (!path) throw new Error(`${bead.id} has no worktree; start it with village_claim`);
+
+  const dirty = await git(path, "status", "--porcelain");
+  if (dirty) throw new Error(`${bead.id} has uncommitted changes in ${path}; commit them first:\n${dirty}`);
+
+  const epicBranch = parseBranchFromBody(bead.description);
+  if ((await git(path, "rev-list", "--count", `${epicBranch}..HEAD`)) === "0") {
+    throw new Error(
+      `${bead.id} has no commits on ${branch}; if there is nothing to change, hand it to mayor with status=blocked`,
+    );
+  }
+}
+
+/**
+ * Create the `village_handoff` tool definition.
+ */
+export function createHandoffTool() {
   return tool({
     description:
-      "Atomically hand off a bead to another village role: posts a standardized comment and updates assignee + status in one step.",
+      "Atomically hand off a bead to another village role: posts a standardized comment and updates assignee + status in one step. " +
+      "Worker must commit everything before handing off to guard.",
     args: {
       bead: tool.schema.string(),
       to: tool.schema.enum([
@@ -133,43 +129,9 @@ export function createHandoffTool(helpers: SessionHelpers) {
       status: tool.schema.enum(["open", "blocked"] as const).optional(),
     },
     async execute(args, context) {
-      const directory = context.directory;
-
-      // Resolve the current actor via fallback chain:
-      //   1. Primary: session.agent (existing behavior)
-      //   2. Fallback 1: infer role from session.title pattern
-      //   3. Fallback 2: walk to session.parentID and read its .agent
-      const session = await helpers.getSession(context.sessionID);
-      const sessionAgent = (session as any)?.agent as string | undefined;
-
-      let from: string | undefined = sessionAgent ?? undefined;
-
-      // Fallback 1: infer from session title.
-      if (!from || !VILLAGE_ROLES.has(from)) {
-        const title = (session as any)?.title as string | undefined;
-        from = inferRoleFromTitle(title);
-      }
-
-      // Fallback 2: walk to parentID and read its agent.
-      if (!from || !VILLAGE_ROLES.has(from)) {
-        try {
-          const parentID = (session as any)?.parentID as string | undefined;
-          if (parentID) {
-            const parent = await helpers.getSession(parentID);
-            const parentAgent = (parent as any)?.agent as string | undefined;
-            if (parentAgent && VILLAGE_ROLES.has(parentAgent)) {
-              from = parentAgent;
-            }
-          }
-        } catch {
-          // Best-effort: network call to parent session may fail.
-        }
-      }
-
-      if (!from || !VILLAGE_ROLES.has(from)) {
-        throw new Error(
-          `village_handoff: cannot determine source role (session agent: ${from ?? "unknown"})`,
-        );
+      const { directory, agent: from } = context;
+      if (!VILLAGE_ROLES.has(from)) {
+        throw new Error(`village_handoff is for village roles (session agent: ${from})`);
       }
 
       // Enforce handoff matrix.
@@ -193,6 +155,8 @@ export function createHandoffTool(helpers: SessionHelpers) {
         }
         status = "blocked";
       }
+
+      if (from === "worker" && args.to === "guard") await assertCommitted(directory, args.bead);
 
       const comment = formatHandoffComment(from, args.to, args.note);
       await execFileText("br", ["comments", "add", args.bead, comment], {

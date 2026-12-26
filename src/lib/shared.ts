@@ -31,48 +31,6 @@ export function compareBrIssuesDeterministic(a: BrIssue, b: BrIssue): number {
   return aid.localeCompare(bid);
 }
 
-/** Valid non-epic assignee roles in the village. */
-export type VillageAssignee = "worker" | "inspector" | "guard";
-
-/** All valid non-epic assignee names. */
-export const VALID_ASSIGNEES: ReadonlySet<string> = new Set<VillageAssignee>([
-  "worker",
-  "inspector",
-  "guard",
-]);
-
-/**
- * Infer the appropriate assignee for an orphaned bead based on its text content.
- *
- * - keywords `review|verify|inspect|scope` → `inspector`
- * - keywords `test|lint|build|check` → `guard`
- * - default → `worker`
- */
-export function inferAssigneeFromText(text: string): VillageAssignee {
-  const t = text.toLowerCase();
-  const inspectorKeywords = [
-    "review",
-    "verify",
-    "inspect",
-    "scope",
-    "inspector",
-    "judgment",
-    "approve",
-  ];
-  const guardKeywords = [
-    "test",
-    "lint",
-    "build",
-    "check",
-    "guard",
-    "typecheck",
-    "ci",
-  ];
-  if (inspectorKeywords.some((k) => t.includes(k))) return "inspector";
-  if (guardKeywords.some((k) => t.includes(k))) return "guard";
-  return "worker";
-}
-
 export function fixShellSnippetNewlines(text: unknown): unknown {
   if (typeof text !== "string") return text;
 

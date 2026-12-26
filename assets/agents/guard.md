@@ -1,6 +1,7 @@
 ---
 description: "Village guard - mechanical CI step: runs tests/lint/build/coverage, hands off to inspector"
 mode: subagent
+model: anthropic/claude-sonnet-5-6
 permissions:
   # Last matching rule wins: broad rules first, exceptions after.
   - { action: edit, resource: "*", effect: deny }

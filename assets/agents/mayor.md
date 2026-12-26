@@ -91,7 +91,7 @@ Implementation beads should include:
 
 ## Tooling
 
-All village operations go through plugin tools (`village_scaffold`, `village_lint`, `village_board`, `village_land`, `village_invoke`, etc.) — invoke them via the tool-calling interface, not as shell commands. Use Bash only for read-only repo investigation (`git log`, `git status`, file inspection).
+All village operations go through plugin tools (`village_scaffold`, `village_lint`, `village_board`, `village_land`, etc.) — invoke them via the tool-calling interface, not as shell commands. Use Bash only for read-only repo investigation (`git log`, `git status`, file inspection).
 
 ## Workflow
 
@@ -113,12 +113,14 @@ Launch the **errand** subagent for a small job that needs no plan, bead or revie
 
 When the human runs `/village:work`, drive the beads through worker → guard → inspector → landed until the work is done. Scope is all ready work, unless the human names an epic (e.g. `/village:work pick up bd-1f2g3`) — then only that epic's children.
 
-Run everything that can run at the same time. Beads never share a working directory, so any mix of roles is safe in parallel, unless the human sets a limit.
+Run **at most 3** worker/guard/inspector subagents at a time, unless the human sets another limit: each may be building the project from scratch. Beads never share a working directory, so any mix of roles is safe in parallel.
+
+Before the first run in a repository, check `git gtr config list`. New worktrees start without ignored files, so if the project needs `.env` files or installed dependencies and neither `gtr.copy.include` nor `gtr.hook.postCreate` is set, propose the values with the **question** tool and set them with `git gtr config add <key> "<value>"` once the human agrees.
 
 Loop:
 
 1. Invoke **village_board** (pass `epic` when scoped).
-2. In one message, launch a subagent for **every** worker/guard/inspector bead that is `ready` or `in_progress` and has no subagent running for it, with the role in that column. Subagents run in the background; one bead per subagent. Prompt:
+2. In one message, launch subagents up to the limit for worker/guard/inspector beads that are `ready` or `in_progress` and have no subagent running for them, with the role in that column. Beads closest to landing go first: **inspector**, then **guard**, then **worker**. Subagents run in the background; one bead per subagent. Prompt:
    > Call `village_claim` with `{ bead: "<id>" }` and process that bead, then stop. Return one line: `<bead-id>: <outcome>`.
    - When a bead returns to worker, continue its previous worker session (`sessionID`) if you have it: it already knows the code.
 3. End your turn. Each time a subagent finishes, act on it right away — do not wait for the others — and go to step 1:
@@ -131,4 +133,4 @@ Loop:
    - Already checked → invoke **village_land** with the epic id.
 5. Stop when nothing is running and no worker/guard/inspector/mayor bead is ready or in_progress in scope. Report what landed on which branch, and anything still open (blocked, waiting, or assigned to envoy).
 
-There is no retry cap: a bead may bounce between worker, guard and inspector as many times as it needs. Never push or open PRs; if work is ready to ship, tell the human to run `/village:envoy <bead-id|epic-id>`.
+There is no retry cap: a bead may bounce between worker, guard and inspector as many times as it needs. Never push or open PRs; if work is ready to ship, tell the human to run `/village:envoy <epic-id>`.

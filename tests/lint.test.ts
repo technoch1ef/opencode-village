@@ -146,6 +146,13 @@ describe("lintBeadBody", () => {
     ).toBe(true);
   });
 
+  test("fails when ## Acceptance Criteria only has placeholders", () => {
+    for (const placeholder of ["- [ ] (fill in)", "- [ ] ...", "- [ ]"]) {
+      const body = validBody.replace("- [ ] Widget renders correctly\n- [ ] Tests pass", placeholder);
+      expect(lintBeadBody(body).ok).toBe(false);
+    }
+  });
+
   test("collects multiple errors at once", () => {
     // Body with no sections at all
     const body = "This is just plain text with no structure.";

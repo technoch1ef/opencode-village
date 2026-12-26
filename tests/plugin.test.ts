@@ -31,7 +31,6 @@ describe("VillagePlugin (v2)", () => {
       "village_board",
       "village_claim",
       "village_handoff",
-      "village_invoke",
       "village_land",
       "village_lint",
       "village_orphans",

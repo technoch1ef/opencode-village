@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  fixShellSnippetNewlines,
-  inferAssigneeFromText,
-} from "../src/lib/shared";
+import { fixShellSnippetNewlines } from "../src/lib/shared";
 
 describe("fixShellSnippetNewlines", () => {
   test("replaces literal \\n separator tokens in shell code fences", () => {
@@ -37,34 +34,5 @@ describe("fixShellSnippetNewlines", () => {
 
     const out = fixShellSnippetNewlines(input);
     expect(out).toBe(input);
-  });
-});
-
-describe("inferAssigneeFromText", () => {
-  test("routes review/inspect/scope-like text to inspector", () => {
-    expect(inferAssigneeFromText("Please review this")).toBe("inspector");
-    expect(inferAssigneeFromText("Inspect the diff for scope issues")).toBe(
-      "inspector",
-    );
-    expect(inferAssigneeFromText("Verify the acceptance criteria")).toBe(
-      "inspector",
-    );
-  });
-
-  test("routes test/lint/build/check-like text to guard", () => {
-    expect(inferAssigneeFromText("Run the test suite")).toBe("guard");
-    expect(inferAssigneeFromText("Lint and build the project")).toBe("guard");
-    expect(inferAssigneeFromText("Run typecheck")).toBe("guard");
-  });
-
-  test("defaults to worker", () => {
-    expect(inferAssigneeFromText("Implement the feature")).toBe("worker");
-  });
-
-  test("inspector keywords take priority over guard keywords", () => {
-    // "review" (inspector) appears before "check" (guard)
-    expect(inferAssigneeFromText("Review and check the code")).toBe(
-      "inspector",
-    );
   });
 });

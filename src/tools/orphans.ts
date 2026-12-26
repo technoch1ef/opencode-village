@@ -7,12 +7,8 @@
 import { tool } from "../lib/tool";
 import { execBrJson, formatOrphansRow } from "../lib/br";
 import type { SessionHelpers } from "../lib/sessions";
-import {
-  compareBrIssuesDeterministic,
-  inferAssigneeFromText,
-  VALID_ASSIGNEES,
-  type BrIssue,
-} from "../lib/shared";
+import { compareBrIssuesDeterministic, type BrIssue } from "../lib/shared";
+import { VILLAGE_ROLES } from "./handoff";
 
 /**
  * Create the `village_orphans` tool definition, bound to session helpers.
@@ -20,7 +16,7 @@ import {
 export function createOrphansTool(helpers: SessionHelpers) {
   return tool({
     description:
-      "Report and fix orphan/suspect-assignee beads (open + in_progress) — always assigns unassigned non-epics.",
+      "Report and fix orphan/suspect-assignee beads (open + in_progress) — always assigns unassigned non-epics to worker.",
     args: {
       limit: tool.schema.number().int().min(1).max(200).optional(),
       directory: tool.schema.string().optional(),
@@ -33,11 +29,11 @@ export function createOrphansTool(helpers: SessionHelpers) {
       let inProgressIssues: BrIssue[] = [];
       try {
         openIssues = await execBrJson<BrIssue[]>(
-          ["list", "--status", "open", "--json"],
+          ["list", "--status", "open", "--limit", "0", "--json"],
           { cwd: directory, actor },
         );
         inProgressIssues = await execBrJson<BrIssue[]>(
-          ["list", "--status", "in_progress", "--json"],
+          ["list", "--status", "in_progress", "--limit", "0", "--json"],
           { cwd: directory, actor },
         );
       } catch (err: any) {
@@ -76,7 +72,7 @@ export function createOrphansTool(helpers: SessionHelpers) {
       for (const issue of scannedNonEpic) {
         const a = (issue.assignee ?? "").trim();
         if (!a) orphans.push(issue);
-        else if (!VALID_ASSIGNEES.has(a)) suspect.push(issue);
+        else if (!VILLAGE_ROLES.has(a)) suspect.push(issue);
       }
 
       const ignoredEpicsUnassigned = ignoredEpics.filter(
@@ -84,7 +80,7 @@ export function createOrphansTool(helpers: SessionHelpers) {
       );
       const ignoredEpicsSuspect = ignoredEpics.filter((i) => {
         const a = (i.assignee ?? "").trim();
-        return a && !VALID_ASSIGNEES.has(a);
+        return a && !VILLAGE_ROLES.has(a);
       });
 
       const limit = args.limit ?? 20;
@@ -134,13 +130,11 @@ export function createOrphansTool(helpers: SessionHelpers) {
       const changed: string[] = [];
       const toFix = orphans.slice().sort(compareBrIssuesDeterministic);
       for (const issue of toFix) {
-        const text = `${issue.title ?? ""}\n${issue.description ?? ""}\n${issue.notes ?? ""}`;
-        const target = inferAssigneeFromText(text);
         await execBrJson<BrIssue[]>(
-          ["update", issue.id, "--assignee", target, "--json"],
+          ["update", issue.id, "--assignee", "worker", "--json"],
           { cwd: directory, actor },
         );
-        changed.push(`${issue.id} -> ${target}`);
+        changed.push(`${issue.id} -> worker`);
       }
 
       lines.push(`Fix mode: updated ${changed.length} orphan(s)`);

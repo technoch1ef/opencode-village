@@ -4,12 +4,20 @@
 
 ### Added
 
-- **Parallel work.** `/village:work` now runs every bead that is ready at the same time. Each bead gets its own `git gtr` worktree on a `bead/<id>` branch cut from the epic branch; your own checkout is not touched.
+- **Parallel work.** `/village:work` now runs ready beads at the same time, at most 3 by default. Each bead gets its own `git gtr` worktree on a `bead/<id>` branch cut from the epic branch; your own checkout is not touched.
 - **`village_land`** merges a bead approved by inspector into the epic branch, closes it and removes its worktree. Merge conflicts send the bead back to worker. If beads were merged that had not been tested together, guard checks the epic branch once more before the epic closes.
 - **`depends_on` in `village_scaffold`** records which beads must land first. Mayor now plans for as few dependencies as possible.
 - **Errand agent** for small jobs that need no plan, bead or review. Mayor launches it directly.
 - **`village_board`** lists a one-line summary (the title) of every bead shown, and has a `waiting` row for beads that depend on unfinished ones.
 - `/village:close` and `/village:skip` accept a bead id.
+- `village_handoff` refuses worker → guard while the bead has uncommitted changes or no commits. Guard used to pass files that inspector and `village_land` could not see.
+- Mayor checks before the first run whether new worktrees need `.env` files or dependencies, and offers to configure `git gtr` for it.
+
+### Changed
+
+- **Worker runs the checks that cover its change** before handing off. Guard still runs everything.
+- Guard runs on `anthropic/claude-sonnet-5-6` instead of mayor's model. With another provider, change the `model` line in `agents/guard.md`.
+- `/village:envoy` works on epics: given a bead, it uses the bead's epic. It no longer closes anything, since `village_land` already does.
 
 ### Breaking
 
@@ -17,11 +25,15 @@
 - `village_claim` takes the bead to work on (`{ bead }`) instead of picking the next one, and moves the session into the bead's worktree. The limit of one in_progress bead per role is gone, and so are the `assignee`, `epic` and `directory` arguments.
 - Inspector no longer closes beads: it hands approved ones to mayor (`open`) and out-of-scope ones as `blocked`. It can no longer hand off to envoy.
 - Removed `village_ensure_branch` and `village_worktrees` (use `git gtr list`).
-- `./lib/shared` no longer exports `guardSingleInProgress`, `selectDeterministicReady` and the `*_WORK_LOOP_PROMPT` constants.
+- Removed `village_invoke`: nothing picked up the beads it tagged. Use `/village:envoy`.
+- `./lib/shared` no longer exports `guardSingleInProgress`, `selectDeterministicReady`, `inferAssigneeFromText`, `VALID_ASSIGNEES`, `VillageAssignee` and the `*_WORK_LOOP_PROMPT` constants.
 
 ### Fixed
 
 - `village_board` showed beads waiting on a dependency as `ready`, never showed `blocked` beads, and missed beads beyond the first 50.
+- `village_orphans` guessed the role from keywords ("Build login page" went to guard). Orphans now go to worker. It also flagged beads assigned to mayor or envoy as suspect, and missed beads beyond the first 50.
+- `village_lint` and `village_scaffold` accepted placeholder acceptance criteria such as `- [ ] (fill in)`.
+- Inspector sent beads back to worker when guard had been skipped with `/village:skip`.
 
 ### Upgrade note
 
