@@ -1,8 +1,8 @@
 /**
  * `village_claim` tool — start (or resume) one specific bead in its own worktree.
  *
- * Mayor picks the bead and passes its id, so any number of worker, guard and
- * inspector sessions can run at once without racing for the same bead.
+ * Mayor picks the bead and passes its id, so any number of sessions can run at
+ * once without racing for the same bead. Guard only looks: it is never assigned.
  *
  * @module
  */
@@ -13,11 +13,18 @@ import type { SessionHelpers } from "../lib/sessions";
 import type { BrIssue } from "../lib/shared";
 import {
   beadBranch,
+  branchExists,
   ensureBeadWorktree,
   ensureEpicWorktree,
+  git,
   parseBranchFromBody,
   withRepoLock,
 } from "../lib/worktree";
+
+/** First line of a guard report. `village_land` closes an epic only on a PASS for its current commit. */
+export function formatGuardResult(result: "PASS" | "FAIL", commit: string): string {
+  return `[guard ${result} ${commit}]`;
+}
 
 const CLAIM_ROLES = new Set(["worker", "guard", "inspector"]);
 
@@ -27,8 +34,8 @@ const CLAIM_ROLES = new Set(["worker", "guard", "inspector"]);
 export function createClaimTool(helpers: SessionHelpers) {
   return tool({
     description:
-      "Start or resume the given bead as worker/guard/inspector: marks it in_progress and moves this session into the bead's own git worktree. " +
-      "Guard may also pass an epic id to run the final check on the epic branch.",
+      "Start or resume the given bead as worker/inspector: marks it in_progress and moves this session into the bead's own git worktree. " +
+      "Guard passes the epic (or bead) to check: moves this session into its worktree and changes nothing on the bead.",
     args: {
       bead: tool.schema.string(),
     },
@@ -43,12 +50,25 @@ export function createClaimTool(helpers: SessionHelpers) {
       const epicBranch = parseBranchFromBody(bead.description);
       if (!epicBranch) throw new Error(`${bead.id} has no ## Branch section`);
 
-      if (bead.issue_type === "epic") {
-        if (role !== "guard") throw new Error(`${bead.id} is an epic; only guard can check it`);
-        const path = await withRepoLock(directory, () => ensureEpicWorktree(directory, epicBranch));
+      const isEpic = bead.issue_type === "epic";
+      if (role === "guard") {
+        const branch = isEpic ? epicBranch : beadBranch(bead.id);
+        if (!isEpic && !(await branchExists(directory, branch))) {
+          throw new Error(`${bead.id} has no branch to check (not started, or already landed)`);
+        }
+        const path = await withRepoLock(directory, () =>
+          isEpic
+            ? ensureEpicWorktree(directory, epicBranch)
+            : ensureBeadWorktree(directory, bead.id, epicBranch),
+        );
+        const commit = await git(path, "rev-parse", "HEAD");
         await helpers.moveSession(context.sessionID, path);
-        return `final check: ${formatIssueLine(bead)}\nworktree: ${path}\nbranch: ${epicBranch}`;
+        return (
+          `check: ${formatIssueLine(bead)}\nworktree: ${path}\nbranch: ${branch}\n` +
+          `first line of your report: ${formatGuardResult("PASS", commit)} or ${formatGuardResult("FAIL", commit)}`
+        );
       }
+      if (isEpic) throw new Error(`${bead.id} is an epic; only guard can check it`);
 
       if (bead.assignee !== role) {
         throw new Error(`${bead.id} is assigned to ${bead.assignee || "nobody"}, not ${role}`);

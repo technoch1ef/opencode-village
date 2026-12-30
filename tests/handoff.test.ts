@@ -27,16 +27,14 @@ describe("VILLAGE_ROLES", () => {
 });
 
 describe("HANDOFF_MATRIX", () => {
-  test("worker can hand off to guard and mayor", () => {
+  test("worker can hand off to inspector and mayor", () => {
     expect(HANDOFF_MATRIX.worker.size).toBe(2);
-    expect(HANDOFF_MATRIX.worker.has("guard")).toBe(true);
+    expect(HANDOFF_MATRIX.worker.has("inspector")).toBe(true);
     expect(HANDOFF_MATRIX.worker.has("mayor")).toBe(true);
   });
 
-  test("guard can hand off to inspector and worker", () => {
-    expect(HANDOFF_MATRIX.guard.size).toBe(2);
-    expect(HANDOFF_MATRIX.guard.has("inspector")).toBe(true);
-    expect(HANDOFF_MATRIX.guard.has("worker")).toBe(true);
+  test("guard has no outgoing handoffs", () => {
+    expect(HANDOFF_MATRIX.guard.size).toBe(0);
   });
 
   test("inspector can hand off to worker and mayor", () => {
@@ -45,10 +43,10 @@ describe("HANDOFF_MATRIX", () => {
     expect(HANDOFF_MATRIX.inspector.has("mayor")).toBe(true);
   });
 
-  test("mayor can hand off to worker, guard, inspector (not envoy)", () => {
-    expect(HANDOFF_MATRIX.mayor.size).toBe(3);
+  test("mayor can hand off to worker and inspector (not guard or envoy)", () => {
+    expect(HANDOFF_MATRIX.mayor.size).toBe(2);
     expect(HANDOFF_MATRIX.mayor.has("worker")).toBe(true);
-    expect(HANDOFF_MATRIX.mayor.has("guard")).toBe(true);
+    expect(HANDOFF_MATRIX.mayor.has("guard")).toBe(false);
     expect(HANDOFF_MATRIX.mayor.has("inspector")).toBe(true);
     expect(HANDOFF_MATRIX.mayor.has("envoy")).toBe(false);
   });
@@ -60,16 +58,8 @@ describe("HANDOFF_MATRIX", () => {
 
 describe("isHandoffAllowed", () => {
   // Valid handoffs
-  test("worker -> guard is allowed", () => {
-    expect(isHandoffAllowed("worker", "guard")).toBe(true);
-  });
-
-  test("guard -> inspector is allowed (checks passed)", () => {
-    expect(isHandoffAllowed("guard", "inspector")).toBe(true);
-  });
-
-  test("guard -> worker is allowed (checks failed)", () => {
-    expect(isHandoffAllowed("guard", "worker")).toBe(true);
+  test("worker -> inspector is allowed", () => {
+    expect(isHandoffAllowed("worker", "inspector")).toBe(true);
   });
 
   test("inspector -> worker is allowed (changes requested)", () => {
@@ -93,8 +83,8 @@ describe("isHandoffAllowed", () => {
   });
 
   // Invalid handoffs (actor -> target not in matrix)
-  test("worker -> inspector is not allowed", () => {
-    expect(isHandoffAllowed("worker", "inspector")).toBe(false);
+  test("worker -> guard is not allowed (guard checks epics)", () => {
+    expect(isHandoffAllowed("worker", "guard")).toBe(false);
   });
 
   test("worker -> envoy is not allowed", () => {

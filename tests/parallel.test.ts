@@ -69,11 +69,16 @@ async function implement(session: string, bead: string, file: string, text: stri
 }
 
 async function approve(session: string, bead: string) {
-  await call("handoff", session, { bead, to: "guard", note: "done" });
-  await call("claim", `guard:${bead}`, { bead });
-  await call("handoff", `guard:${bead}`, { bead, to: "inspector", note: "green" });
+  await call("handoff", session, { bead, to: "inspector", note: "done" });
   await call("claim", `inspector:${bead}`, { bead });
   await call("handoff", `inspector:${bead}`, { bead, to: "mayor", note: "approved" });
+}
+
+/** Run guard on an epic or bead and post its report the way the guard prompt says. */
+async function check(id: string, result: "PASS" | "FAIL") {
+  const out = await call("claim", "guard:1", { bead: id });
+  const header = out.match(new RegExp(`\\[guard ${result} [0-9a-f]{40}\\]`))![0];
+  sh(moves["guard:1"], "br", "comments", "add", id, `${header}\nreport`);
 }
 
 beforeEach(() => {
@@ -101,7 +106,8 @@ test.if(installed)("parallel beads land on the epic branch; dependents wait", as
   expect(board).toMatch(new RegExp(`^waiting .*${c}`, "m"));
   expect(board).toContain(`${a}  Add A`);
   await expect(call("claim", "worker:3", { bead: c })).rejects.toThrow("not ready");
-  await expect(call("claim", "guard:1", { bead: a })).rejects.toThrow("assigned to worker");
+  await expect(call("claim", "inspector:1", { bead: a })).rejects.toThrow("assigned to worker");
+  await expect(call("claim", "guard:1", { bead: a })).rejects.toThrow("no branch to check");
 
   await Promise.all([
     implement("worker:1", a, "a.txt", "a"),
@@ -121,7 +127,8 @@ test.if(installed)("parallel beads land on the epic branch; dependents wait", as
   expect(existsSync(join(moves["worker:3"], "a.txt"))).toBe(true);
   await expect(call("land", "mayor", { bead: epic })).rejects.toThrow("open beads");
   await approve("worker:3", c);
-  expect(await call("land", "mayor", { bead: c })).toContain("already checked");
+  expect(await call("land", "mayor", { bead: c })).toContain(`run guard on ${epic}`);
+  await check(epic, "PASS");
 
   expect(await call("land", "mayor", { bead: epic })).toContain("closed epic");
   expect(sh(repo, "git", "ls-tree", "--name-only", "epic/x")).toContain("a.txt\nb.txt\nc.txt");
@@ -148,23 +155,41 @@ test.if(installed)("a merge conflict returns the bead to worker", async () => {
   writeFileSync(stray, "x");
   await expect(call("land", "mayor", { bead: ids[1] })).rejects.toThrow("uncommitted changes");
   rmSync(stray);
-  expect(await call("land", "mayor", { bead: ids[1] })).toContain("already checked");
+  expect(await call("land", "mayor", { bead: ids[1] })).toContain("landed");
   expect(sh(repo, "git", "show", "epic/x:shared.txt")).toBe("both");
 });
 
-test.if(installed)("diverged beads ask for a final guard check of the epic branch", async () => {
+test.if(installed)("an epic closes only after guard passes its current commit", async () => {
   const { epic, ids } = await scaffold(child("One"), child("Two"));
   await Promise.all(ids.map((id, i) => implement(`worker:${i}`, id, `${i}.txt`, "x")));
   await Promise.all(ids.map((id, i) => approve(`worker:${i}`, id)));
-  await call("land", "mayor", { bead: ids[0] });
-  expect(await call("land", "mayor", { bead: ids[1] })).toContain(`final check on ${epic}`);
-  expect(await call("claim", "guard:final", { bead: epic })).toContain("branch: epic/x");
-  expect(existsSync(join(moves["guard:final"], "1.txt"))).toBe(true);
+  const land = (bead: string) => call("land", "mayor", { bead });
+
+  await land(ids[0]);
+  await check(epic, "PASS"); // Midway: does not count once another bead lands.
+  await land(ids[1]);
+  await expect(land(epic)).rejects.toThrow("not checked");
+  await check(epic, "FAIL");
+  expect(existsSync(join(moves["guard:1"], "1.txt"))).toBe(true);
+  await expect(land(epic)).rejects.toThrow("failed");
+  await check(epic, "PASS");
+  await check(epic, "FAIL");
+  await expect(land(epic)).rejects.toThrow("failed");
+  await check(epic, "PASS");
+  expect(await land(epic)).toContain("closed epic");
 });
 
-test.if(installed)("worker cannot hand off to guard without committed work", async () => {
+test.if(installed)("guard can check a single bead without touching it", async () => {
   const { ids } = await scaffold(child("One"));
-  const handoff = () => call("handoff", "worker:1", { bead: ids[0], to: "guard", note: "done" });
+  await implement("worker:1", ids[0], "a.txt", "a");
+  await check(ids[0], "PASS");
+  expect(moves["guard:1"]).toBe(moves["worker:1"]);
+  expect(await call("claim", "worker:1", { bead: ids[0] })).toContain("resumed");
+});
+
+test.if(installed)("worker cannot hand off to inspector without committed work", async () => {
+  const { ids } = await scaffold(child("One"));
+  const handoff = () => call("handoff", "worker:1", { bead: ids[0], to: "inspector", note: "done" });
   await expect(handoff()).rejects.toThrow("no worktree");
   await call("claim", "worker:1", { bead: ids[0] });
   await expect(handoff()).rejects.toThrow("no commits");
@@ -172,7 +197,7 @@ test.if(installed)("worker cannot hand off to guard without committed work", asy
   await expect(handoff()).rejects.toThrow("uncommitted changes");
   sh(moves["worker:1"], "git", "add", "-A");
   sh(moves["worker:1"], "git", "commit", "-qm", "work");
-  expect(await handoff()).toContain("worker→guard");
+  expect(await handoff()).toContain("worker→inspector");
 });
 
 test.if(installed)("orphans go to worker; approved beads are not suspect", async () => {

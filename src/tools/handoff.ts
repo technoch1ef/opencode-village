@@ -5,17 +5,15 @@
  *   `br comments add <id> "..." && br update <id> --assignee X --status open`
  * with a single atomic tool call.
  *
- * **Handoff chain:** mayor -> worker -> guard -> inspector -> mayor (lands the bead).
+ * **Handoff chain:** mayor -> worker -> inspector -> mayor (lands the bead).
  *
  * **Allowed handoff matrix:**
- * - worker -> guard (default after implementation; all work must be committed) | mayor (return when blocked:
- *   out-of-scope or needs rescope; always forced to status=blocked)
- * - guard -> inspector (checks passed) | worker (checks failed)
- *   - guard does NOT close beads; it always hands off to inspector on green
+ * - worker -> inspector (default after implementation; all work must be committed) | mayor (return when
+ *   blocked: out-of-scope or needs rescope; always forced to status=blocked)
  * - inspector -> worker (changes requested) | mayor (status=open: approved, ready
  *   to land; status=blocked: out of scope)
- * - mayor -> worker (rescope)
- * - envoy -> (none; envoy closes or returns to inspector with comment)
+ * - mayor -> worker | inspector
+ * - guard, envoy -> (none; beads are never assigned to them)
  *
  * Mayor closes approved beads with `village_land`, which merges them first.
  *
@@ -46,10 +44,10 @@ export const VILLAGE_ROLES: ReadonlySet<string> = new Set<VillageRole>([
  *
  * | From       | To                          |
  * |------------|-----------------------------|
- * | worker     | guard, mayor                |
- * | guard      | inspector, worker           |
+ * | worker     | inspector, mayor            |
+ * | guard      | (none)                      |
  * | inspector  | worker, mayor               |
- * | mayor      | worker, guard, inspector    |
+ * | mayor      | worker, inspector           |
  * | envoy      | (none)                      |
  *
  * Mayor orchestrates the chain, so it may route a bead to any step
@@ -58,10 +56,10 @@ export const VILLAGE_ROLES: ReadonlySet<string> = new Set<VillageRole>([
 export const HANDOFF_MATRIX: Readonly<
   Record<VillageRole, ReadonlySet<VillageRole>>
 > = {
-  worker: new Set(["guard", "mayor"]),
-  guard: new Set(["inspector", "worker"]),
+  worker: new Set(["inspector", "mayor"]),
+  guard: new Set(),
   inspector: new Set(["worker", "mayor"]),
-  mayor: new Set(["worker", "guard", "inspector"]),
+  mayor: new Set(["worker", "inspector"]),
   envoy: new Set(),
 };
 
@@ -88,8 +86,8 @@ export function formatHandoffComment(
 }
 
 /**
- * Reject a bead whose work is not committed: guard would check the files on
- * disk, but inspector and `village_land` only see commits.
+ * Reject a bead whose work is not committed: inspector reviews and
+ * `village_land` merges only commits.
  */
 async function assertCommitted(directory: string, id: string): Promise<void> {
   const [bead] = await execBrJson<BrIssue[]>(["show", id, "--json"], { cwd: directory });
@@ -115,15 +113,13 @@ export function createHandoffTool() {
   return tool({
     description:
       "Atomically hand off a bead to another village role: posts a standardized comment and updates assignee + status in one step. " +
-      "Worker must commit everything before handing off to guard.",
+      "Worker must commit everything before handing off to inspector.",
     args: {
       bead: tool.schema.string(),
       to: tool.schema.enum([
         "worker",
         "inspector",
-        "guard",
         "mayor",
-        "envoy",
       ] as const),
       note: tool.schema.string(),
       status: tool.schema.enum(["open", "blocked"] as const).optional(),
@@ -156,7 +152,7 @@ export function createHandoffTool() {
         status = "blocked";
       }
 
-      if (from === "worker" && args.to === "guard") await assertCommitted(directory, args.bead);
+      if (from === "worker" && args.to === "inspector") await assertCommitted(directory, args.bead);
 
       const comment = formatHandoffComment(from, args.to, args.note);
       await execFileText("br", ["comments", "add", args.bead, comment], {

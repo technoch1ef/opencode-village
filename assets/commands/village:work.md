@@ -1,5 +1,5 @@
 ---
-description: Run workers/guards/inspectors in parallel until all ready village work is done
+description: Run workers and inspectors in parallel, then guard on each finished epic, until all ready village work is done
 agent: mayor
 ---
 
@@ -9,7 +9,7 @@ Run the village until the work is done.
 
 ## Template
 
-Follow the **Running the village** loop from your mayor instructions: launch a background subagent for every bead that can move now, land approved beads, and repeat until nothing is ready or in_progress in scope.
+Follow the **Running the village** loop from your mayor instructions: launch a background subagent for every bead that can move now, land approved beads, have guard check finished epics, and repeat until nothing is ready or in_progress in scope.
 
 Scope: all ready work, unless the request below names an epic — then pass that epic id to **village_board**.
 

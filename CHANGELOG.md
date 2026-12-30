@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.2
+
+### Changed
+
+- **Guard checks whole epics instead of every bead.** The chain is now worker → inspector → mayor (lands the bead). Guard runs once all beads of an epic have landed, and mayor can launch it at any other time, on an epic or a single bead. Failures become new beads.
+- **Guard only runs commands** (tests, lint, typecheck, build) and reports PASS or FAIL. It runs on `anthropic/claude-sonnet-5-6#low`.
+- **Inspector also checks behavior, looks and gameplay** when the acceptance criteria are about them. It may now run builds and tests.
+- `village_land` closes an epic only if guard passed its current commit. `/village:skip <epic>` waives that.
+- `village_handoff` no longer hands beads to guard or envoy, and `village_scaffold` no longer creates beads for guard.
+
+### Upgrade note
+
+Re-run `npx @technoch1ef/opencode-village@latest init --all --force` and restart OpenCode. Beads still assigned to guard are handed to inspector on the next `/village:work`.
+
 ## 1.2.1
 
 ### Added

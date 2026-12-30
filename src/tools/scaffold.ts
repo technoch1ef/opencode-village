@@ -168,7 +168,7 @@ export function createScaffoldTool(helpers: SessionHelpers) {
               "chore",
             ] as const),
             priority: tool.schema.number().int().min(0).max(4),
-            assignee: tool.schema.enum(["worker", "inspector", "guard"] as const),
+            assignee: tool.schema.enum(["worker", "inspector"] as const),
             body: tool.schema.string().optional(),
             depends_on: tool.schema
               .array(tool.schema.number().int().min(0))
@@ -209,14 +209,8 @@ export function createScaffoldTool(helpers: SessionHelpers) {
         if (c.depends_on?.some((d) => d >= i)) {
           throw new Error(`Child "${c.title}" may only depend on earlier children`);
         }
-        if (
-          c.assignee !== "worker" &&
-          c.assignee !== "inspector" &&
-          c.assignee !== "guard"
-        ) {
-          throw new Error(
-            `Invalid child assignee: ${String(c.assignee)} (must be worker|inspector|guard)`,
-          );
+        if (c.assignee !== "worker" && c.assignee !== "inspector") {
+          throw new Error(`Invalid child assignee: ${String(c.assignee)} (must be worker|inspector)`);
         }
       }
 

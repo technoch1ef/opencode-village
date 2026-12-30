@@ -26,20 +26,20 @@ Every implementation bead must include these sections (validated by `village_lin
 
 ## Roles
 
-- **Mayor** — research, ask clarifying questions, draft an epic + child beads (each with `## Skills`), create them via `village_scaffold`. On `/village:work`, runs workers, guards and inspectors as parallel background subagents and lands approved beads until the work is done. Merges other branches (e.g. a finished epic into `main`) when the human asks. No code changes.
+- **Mayor** — research, ask clarifying questions, draft an epic + child beads (each with `## Skills`), create them via `village_scaffold`. On `/village:work`, runs workers and inspectors as parallel background subagents, lands approved beads, and has guard check each finished epic, until the work is done. Merges other branches (e.g. a finished epic into `main`) when the human asks. No code changes.
 
-- **Worker** — implement exactly what the bead asks for, run the checks that cover the change, make local commits, hand off to guard. No pushes.
-- **Guard** — run linters/tests/build/coverage. Hand off to inspector on green or back to worker on red. No edits.
-- **Inspector** — read-only judgment: AC coverage, scope, regression sniff. Hand to mayor for landing on approval, or return to worker.
+- **Worker** — implement exactly what the bead asks for, run the checks that cover the change, make local commits, hand off to inspector. No pushes.
+- **Inspector** — review each bead in detail: AC coverage, behavior, looks, scope, regressions. Hand to mayor for landing on approval, or return to worker. No edits.
+- **Guard** — run linters/tests/build on an epic once all its beads have landed, or whenever mayor asks. Commands only; reports PASS or FAIL. Beads are never assigned to it.
 - **Envoy** — push the epic branch and open a PR. Optional terminal step, invoked via `/village:envoy`.
 - **Errand** — quick jobs mayor sends out directly. Not part of the chain: no beads, no worktree, no review.
 
-Worker, guard and inspector run as mayor's subagents: each run processes exactly one bead and returns one line (`<bead-id>: <outcome>`).
+Worker, inspector and guard run as mayor's subagents: each run processes exactly one bead (guard: usually an epic) and returns one line (`<bead-id>: <outcome>`).
 
 ## Branches and worktrees
 
 - The bead's `## Branch` (`epic/<name>`) is where finished work is merged. Nobody works on it directly.
-- Each bead is implemented, checked and reviewed on its own `bead/<id>` branch, in its own `git gtr` worktree. `village_claim` creates both and moves the session there.
+- Each bead is implemented and reviewed on its own `bead/<id>` branch, in its own `git gtr` worktree. `village_claim` creates both and moves the session there.
 - `village_land` merges an approved bead into the epic branch and removes its worktree. Beads that depend on it become ready then, and start from the updated epic branch.
 - All worktrees share one beads database, so `br` works the same in each.
 - Project setup for new worktrees (copying `.env`, installing dependencies) belongs in gtr config: `gtr.copy.include` and `gtr.hook.postCreate`.
@@ -51,14 +51,13 @@ All transitions go through plugin tools. Use `blocked` only when genuinely block
 | From → To | Tool |
 |-----------|------|
 | (initial) ready bead → start work | `village_claim` |
-| worker → guard (everything committed) | `village_handoff { to: "guard" }` |
-| guard → inspector | `village_handoff { to: "inspector" }` |
-| guard → worker (red) | `village_handoff { to: "worker" }` |
+| worker → inspector (everything committed) | `village_handoff { to: "inspector" }` |
 | inspector → worker (changes requested) | `village_handoff { to: "worker" }` |
 | inspector → mayor (approved) | `village_handoff { to: "mayor" }` |
 | inspector → mayor (out of scope) | `village_handoff { to: "mayor", status: "blocked" }` |
-| mayor → worker / guard / inspector (after the human decides) | `village_handoff` |
+| mayor → worker / inspector (after the human decides) | `village_handoff` |
 | mayor → close (approved bead) | `village_land` |
+| mayor → close (epic, after guard passed its current commit) | `village_land` |
 | mayor → worker (merge conflict) | `village_land` does this itself |
 
 The mayor never claims; the envoy runs only via the `/village:envoy` slash command.
@@ -67,7 +66,7 @@ The mayor never claims; the envoy runs only via the `/village:envoy` slash comma
 
 | Tool | When to use |
 |------|-------------|
-| `village_claim` | Start or resume the given bead in its own worktree. |
+| `village_claim` | Start or resume the given bead in its own worktree; guard: open an epic or bead for checking. |
 | `village_handoff` | Atomically post a handoff comment + reassign + set status. |
 | `village_land` | Merge an approved bead into the epic branch and close it; close a finished epic. |
 | `village_scaffold` | Create an epic and child beads with linkage, dependencies (`depends_on`) and lint validation. |

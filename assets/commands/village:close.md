@@ -8,7 +8,7 @@ Close the current in-progress bead immediately, bypassing all remaining village 
 
 ## Template
 
-Land the bead directly, skipping any remaining guard/inspector steps. The bead is the one named below, or else the single in-progress bead.
+Land the bead directly, skipping the inspector. The bead is the one named below, or else the single in-progress bead.
 
 Request: $ARGUMENTS
 
@@ -26,6 +26,6 @@ Use this workflow:
 6. Report the outcome: "Bead `<id>` closed. Remaining village roles were skipped."
 
 Important:
-- This is the nuclear option: no guard checks, no inspector review.
+- This is the nuclear option: no inspector review.
 - Never use `br close` for this: the bead's commits would stay behind on its own branch.
 - Always include "Closed by human via /village:close" in the comment for traceability.

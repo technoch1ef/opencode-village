@@ -13,6 +13,7 @@ export type BrIssue = {
   notes?: string;
   parent?: string;
   dependents?: Array<{ id: string; dependency_type?: string }>;
+  comments?: Array<{ text: string }>;
 };
 
 export function compareBrIssuesDeterministic(a: BrIssue, b: BrIssue): number {

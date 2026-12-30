@@ -1,7 +1,7 @@
 /**
  * `village_land` tool — merge an approved bead into its epic branch and close it.
  *
- * Given an epic, closes it once all its children are closed.
+ * Given an epic, closes it once all its children are closed and guard passed its current commit.
  *
  * @module
  */
@@ -19,6 +19,7 @@ import {
   withRepoLock,
 } from "../lib/worktree";
 import { epicChildIds } from "./board";
+import { formatGuardResult } from "./claim";
 import { formatHandoffComment } from "./handoff";
 
 /** Remove a branch's worktree unless it is the main checkout. */
@@ -35,7 +36,7 @@ export function createLandTool() {
   return tool({
     description:
       "Land a bead approved by inspector: merges its branch into the epic branch, closes the bead and removes its worktree. " +
-      "On a merge conflict the bead goes back to worker. Given an epic id, closes the finished epic and removes its worktree (the branch stays).",
+      "On a merge conflict the bead goes back to worker. Given an epic id, closes the epic and removes its worktree (the branch stays); guard must have passed its current commit.",
     args: {
       bead: tool.schema.string(),
     },
@@ -60,6 +61,18 @@ export function createLandTool() {
         if (bead.issue_type === "epic") {
           const open = await openChildren(bead);
           if (open.length) throw new Error(`${bead.id} still has open beads: ${open.join(", ")}`);
+          if (await branchExists(directory, epicBranch)) {
+            const commit = await git(directory, "rev-parse", `refs/heads/${epicBranch}`);
+            const [pass, fail] = (["PASS", "FAIL"] as const).map((result) =>
+              (bead.comments ?? []).findLastIndex((c) => c.text.startsWith(formatGuardResult(result, commit))),
+            );
+            if (pass <= fail) {
+              throw new Error(
+                `guard has ${fail < 0 ? "not checked" : "failed"} ${epicBranch} at ${commit}; ` +
+                  `run guard on ${bead.id} and land it after a PASS`,
+              );
+            }
+          }
           await removeWorktree(directory, epicBranch);
           await execBrJson(["close", bead.id, "--reason", "All beads landed", "--json"], br);
           return `closed epic ${bead.id}; work is on ${epicBranch}`;
@@ -73,8 +86,6 @@ export function createLandTool() {
 
         const branch = beadBranch(bead.id);
         const epicPath = await ensureEpicWorktree(directory, epicBranch);
-        // Checks ran on the bead's own tree; a merge that yields a different tree is untested.
-        let untested = false;
 
         if (await branchExists(directory, branch)) {
           const beadPath = (await listWorktrees(directory)).find((w) => w.branch === branch)?.path;
@@ -96,7 +107,6 @@ export function createLandTool() {
             await execBrJson(["update", bead.id, "--assignee", "worker", "--status", "open", "--json"], br);
             return `conflict: ${bead.id} returned to worker (${files.split("\n").join(", ")})`;
           }
-          untested = Boolean(await git(epicPath, "diff", "--name-only", branch, "HEAD"));
         }
 
         await execBrJson(["close", bead.id, "--reason", `Landed on ${epicBranch}`, "--json"], br);
@@ -105,9 +115,7 @@ export function createLandTool() {
         const landed = `landed: ${bead.id} on ${epicBranch}`;
         const epic = bead.parent ? await show(bead.parent) : undefined;
         if (!epic || (await openChildren(epic)).length) return landed;
-        return untested
-          ? `${landed}\nall beads of ${epic.id} landed; run guard's final check on ${epic.id}`
-          : `${landed}\nall beads of ${epic.id} landed and the result is already checked; land ${epic.id}`;
+        return `${landed}\nall beads of ${epic.id} landed; run guard on ${epic.id}`;
       });
     },
   });
